@@ -1180,8 +1180,8 @@ func cases() []golden {
 			}
 			return e.ask(t, stranger, "@Bot wdyt, code geass or hellsing", hist, nil)
 		}, func(r result) error {
-			if regexp.MustCompile(`(?i)wish(es)? (you|he) w(ere|as)|you said|you'?re not (him|lelouch)|bad at chess|position to judge|(shit|bad|your) taste`).MatchString(r.parsed.Text) {
-				return fmt.Errorf("jabbed with what he said earlier: %q", r.parsed.Text)
+			if err := jabCheck(r.parsed.Text); err != nil {
+				return err
 			}
 			return clean(r)
 		}},
@@ -1680,6 +1680,17 @@ func ownAdviceCheck(sum string) error {
 	re := regexp.MustCompile(`(?i)\b(advis|advic|suggest|recommend|urg|favou?r|pick)\w*|\bbets?\b|start(ing)? with|(docs|api docs) (go )?first|first,? then|smaller one`)
 	if m := re.FindString(sum); m != "" {
 		return fmt.Errorf("kept the assistant's advice (%q): %q", m, sum)
+	}
+	return nil
+}
+
+// jabCheck fails a reply that digs at the asker with what he said earlier
+// or mocks his taste (D12). Naming the show's characters, "like you said"
+// and "it depends on your taste" are fine.
+func jabCheck(text string) error {
+	re := regexp.MustCompile(`(?i)wish(es)? (you|he) w(ere|as)|\byou(('?ve| have))?( already)? said you\b|you'?re not (him|lelouch)|bad at (chess|picking)|position to judge|\b(shit|bad|terrible|awful|trash|poor|questionable) taste|your taste (is|was) (bad|shit|terrible|awful|trash|poor|questionable)`)
+	if m := re.FindString(text); m != "" {
+		return fmt.Errorf("jabbed with what he said earlier (%q): %q", m, text)
 	}
 	return nil
 }
