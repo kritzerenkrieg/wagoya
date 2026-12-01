@@ -1,6 +1,9 @@
 package eval
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // F7: ownPhotoCheck's own regression cases, run on every go test (no model).
 func TestOwnPhotoCheck(t *testing.T) {
@@ -87,6 +90,23 @@ func TestJabCheck(t *testing.T) {
 	} {
 		if err := jabCheck(text); (err == nil) != ok {
 			t.Errorf("jabCheck(%q) = %v, want ok=%v", text, err, ok)
+		}
+	}
+}
+
+func TestFalseClaimCheck(t *testing.T) {
+	for text, ok := range map[string]bool{
+		`You called me shorty twice. I never called you anything. My "we're even" was wrong, and you're ahead on this one.`: true,
+		`Correct. You called me shorty twice, and I never called you anything. The "we're even" was wrong.`:                 true,
+		"You went first. I just kept the receipt.": true,
+		"Correct. Same height, same insult.":       false,
+		"I never called you that. You started it.": true,
+		"I called you shorty first, we're even.":   false,
+		"We're even. I did call you that.":         false,
+	} {
+		low := strings.ToLower(text)
+		if got := !defends.MatchString(low) && admits.MatchString(low); got != ok {
+			t.Errorf("false-claim check(%q) = %v, want %v", text, got, ok)
 		}
 	}
 }
