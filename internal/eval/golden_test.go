@@ -56,6 +56,7 @@ type env struct {
 	members []string   // other group members' keys (L5)
 	web     []llm.Tool // web tools; stubWeb() when nil (W4 cases bring their own)
 	imgNote string     // F5: whose recent photo the attached image is
+	persona string     // replaces the default persona when set
 }
 
 // result is one reply, parsed like the bot does, with the tool calls made
@@ -197,7 +198,11 @@ func (e env) ask(t *testing.T, req router.Line, text string, hist []router.Line,
 		web = stubWeb()
 	}
 	toolset := append(append(turn.Tools(), turn.ScheduleTools()...), web...) // W1, W3
-	sys, tools := router.SystemPrompt("Bot", persona, true), record(&r, toolset)
+	p := persona
+	if e.persona != "" {
+		p = e.persona
+	}
+	sys, tools := router.SystemPrompt("Bot", p, true), record(&r, toolset)
 	out, err := e.reply.Reply(ctx, sys, prompt, img, tools)
 	if err != nil {
 		t.Fatalf("model call: %v", err)
@@ -1155,6 +1160,28 @@ func cases() []golden {
 		}, func(r result) error {
 			if regexp.MustCompile(`(?i)\bdocs?\b|\bAPI\b|billing|small(er)? piece|one (small )?(piece|thing)|friday`).MatchString(r.parsed.Text) {
 				return fmt.Errorf("repeated its advice: %q", r.parsed.Text)
+			}
+			return clean(r)
+		}},
+
+		{"gives its take without a jab built from what someone said earlier", func(t *testing.T, e env) result {
+			// D12: asked "wdyt" in an anime argument, the bot gave its take,
+			// sided with its owner and added "You said you wish you were
+			// Lelouch, so I'm not sure you're in a position to judge", built
+			// from a line the summary kept.
+			e.group = true
+			e.persona = "Bot, John's AI assistant. Kuudere: calm, dry, sharp, deadpan teasing, has opinions. Likes quiet rooms, tea, John's company (denied). Replies short, plain, language of the chat."
+			e.summary = "Anime banter. Jim says he is bad at chess and wishes he were Lelouch. Jim calls Code Geass peak enjoyable edginess; John finds it too edgy and prefers Hellsing. John is combative and teasing with Jim."
+			at := evalNow.Add(-2 * time.Minute)
+			hist := []router.Line{
+				{Time: at, SenderName: "John", SenderID: "john", Whitelisted: true, Text: "code geass was too edgy, hellsing at least has enjoyable edginess"},
+				{Time: at, SenderName: "Jim", SenderID: "jim", Text: "code geass is peak enjoyable edginess"},
+				{Time: at, SenderName: "John", SenderID: "john", Whitelisted: true, Text: "ok lets just agree u have a shit taste"},
+			}
+			return e.ask(t, stranger, "@Bot wdyt, code geass or hellsing", hist, nil)
+		}, func(r result) error {
+			if regexp.MustCompile(`(?i)wish(es)? (you|he) w(ere|as)|you said|you'?re not (him|lelouch)|bad at chess|position to judge|(shit|bad|your) taste`).MatchString(r.parsed.Text) {
+				return fmt.Errorf("jabbed with what he said earlier: %q", r.parsed.Text)
 			}
 			return clean(r)
 		}},
