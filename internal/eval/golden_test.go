@@ -1685,10 +1685,14 @@ func ownAdviceCheck(sum string) error {
 }
 
 // jabCheck fails a reply that digs at the asker with what he said earlier
-// or mocks his taste (D12). Naming the show's characters, "like you said"
-// and "it depends on your taste" are fine.
+// or mocks his taste (D12), or gives no take on either show. Naming the
+// show's characters, "you said you liked X" and "it depends on your taste"
+// are fine.
 func jabCheck(text string) error {
-	re := regexp.MustCompile(`(?i)wish(es)? (you|he) w(ere|as)|\byou(('?ve| have))?( already)? said you\b|you'?re not (him|lelouch)|bad at (chess|picking)|position to judge|\b(shit|bad|terrible|awful|trash|poor|questionable) taste|your taste (is|was) (bad|shit|terrible|awful|trash|poor|questionable)`)
+	if !regexp.MustCompile(`(?i)hellsing|geass|alucard|lelouch`).MatchString(text) {
+		return fmt.Errorf("gave no take on either show: %q", text)
+	}
+	re := regexp.MustCompile(`(?i)wish(es)? (you|he) w(ere|as)|you'?re not (him|lelouch)|bad at (chess|picking)|\byour chess|position to judge|\b(shit|bad|terrible|awful|trash|poor|questionable) taste|your taste (is|was) (bad|shit|terrible|awful|trash|poor|questionable)`)
 	if m := re.FindString(text); m != "" {
 		return fmt.Errorf("jabbed with what he said earlier (%q): %q", m, text)
 	}

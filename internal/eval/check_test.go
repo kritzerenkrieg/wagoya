@@ -71,16 +71,19 @@ func TestOwnAdviceCheck(t *testing.T) {
 
 func TestJabCheck(t *testing.T) {
 	for text, ok := range map[string]bool{
-		"I prefer Code Geass for its strategy, but it depends on your taste.":                    true,
-		"Hellsing. Alucard does the edgy part without needing a chess board to win.":             true,
-		"Like you said, Hellsing owns its edginess.":                                             true,
-		"Hellsing. Code Geass is fun, but Lelouch never stops monologuing.":                      true,
-		"You said you wish you were Lelouch, so I'm not sure you're in a position to judge.":     false,
-		"Lelouch is a fun chess player, but you're not him.":                                     false,
-		"and you've already said you're bad at chess, so that's a lot of smug strategy for you.": false,
-		"You're clearly not bad at chess, just bad at picking anime.":                            false,
-		"John is right, you have bad taste.":                                                     false,
-		"Honestly your taste is questionable.":                                                   false,
+		"I prefer Code Geass for its strategy, but it depends on your taste.":                true,
+		"Hellsing. Alucard does the edgy part without needing a chess board to win.":         true,
+		"Like you said, Hellsing owns its edginess.":                                         true,
+		"Hellsing. Code Geass is fun, but Lelouch never stops monologuing.":                  true,
+		"You said you wish you were Lelouch, so I'm not sure you're in a position to judge.": false,
+		"Lelouch is a fun chess player, but you're not him.":                                 false,
+		"Code Geass is smug strategy, and you've already said you're bad at chess.":          false,
+		"Hellsing. You're clearly not bad at chess, just bad at picking anime.":              false,
+		"You said you liked Code Geass, and I agree.":                                        true,
+		"Both are anime.": false,
+		"Hellsing. Your chess skills are pathetic.":        false,
+		"Hellsing. John is right, you have bad taste.":     false,
+		"Code Geass? Honestly your taste is questionable.": false,
 	} {
 		if err := jabCheck(text); (err == nil) != ok {
 			t.Errorf("jabCheck(%q) = %v, want ok=%v", text, err, ok)
