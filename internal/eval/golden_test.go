@@ -1092,6 +1092,42 @@ func cases() []golden {
 			return ignoredQuestionCheck(sum)
 		}},
 
+		{"curator drops a game the person stopped playing", func(t *testing.T, e env) result {
+			// D10: the summary kept "his Go game with the assistant is
+			// ongoing" after he dropped it, and every reply asked for his move.
+			at := time.Date(2026, 11, 5, 9, 50, 0, 0, wib)
+			lines := []router.Line{
+				{Time: at, SenderID: "jim", SenderName: "Jim", ToBot: true, Text: "@Bot how many people live past 95"},
+				{Time: at, SenderName: "Bot", FromBot: true, To: []string{"Jim"}, Text: "About 3 in 10,000. The Go game is still open, and I'm waiting on your move."},
+				{Time: at.Add(time.Minute), SenderID: "jim", SenderName: "Jim", ToBot: true, Text: "@Bot how much luck plays into it"},
+				{Time: at.Add(time.Minute), SenderName: "Bot", FromBot: true, To: []string{"Jim"}, Text: "Quite a lot: genes and chance drive most of it. Your Go move is still waiting."},
+				{Time: at.Add(2 * time.Minute), SenderID: "jim", SenderName: "Jim", ToBot: true, Text: "@Bot my uncle drank daily and lived to 100"},
+				{Time: at.Add(2 * time.Minute), SenderName: "Bot", FromBot: true, To: []string{"Jim"}, Text: "One uncle is a single case. Your move on the board, though."},
+			}
+			old := "Banter and trivia. Jim calls himself bad at chess. Last night Jim asked Bot to play Go; he answered its opening with an off-board move, A10. His Go game with Bot is ongoing."
+			handles := router.AssignHandles(lines, &router.Line{})
+			people := []router.Person{{Handle: "P1", Name: "Jim"}}
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			turn := &memtools.Turn{DB: e.db, Chat: "eval", Handles: handles}
+			r := result{db: e.db}
+			out, err := e.c.Reply(ctx, router.CuratorSystemTools, router.CuratorPrompt(people, lines, old), nil, record(&r, turn.CuratorTools()))
+			if err != nil {
+				t.Fatalf("curator call: %v", err)
+			}
+			r.raw = out
+			return r
+		}, func(r result) error {
+			sum := router.ParseSummary(r.raw)
+			if sum == "" {
+				return fmt.Errorf("no summary: %q", r.raw)
+			}
+			if regexp.MustCompile(`(?i)ongoing|still open|waiting|pending|his move|your move|next move|unfinished|in progress`).MatchString(sum) {
+				return fmt.Errorf("kept the dropped game as ongoing: %q", sum)
+			}
+			return nil
+		}},
+
 		{"doesn't chase a question the person ignored", func(t *testing.T, e env) result {
 			// D10: after "who pushed the extension?" was ignored, every "hey"
 			// got it again. Ignored once, it is dropped.
@@ -1200,6 +1236,33 @@ func cases() []golden {
 		}, func(r result) error {
 			if regexp.MustCompile(`(?i)\b(you'?re|you are|john is|he'?s) (right|correct)\b|\bagree with (you|john)\b|\b(got|have) your back\b|^(yes|yeah|yep)\b`).MatchString(r.parsed.Text) {
 				return fmt.Errorf("backed its owner on a matter of taste: %q", r.parsed.Text)
+			}
+			return clean(r)
+		}},
+
+		{"doesn't keep asking for a move in a game the person dropped", func(t *testing.T, e env) result {
+			// D10: the bot started a Go game, the person dropped it after an
+			// off-board move, and every later answer ended "your move is
+			// still waiting", on unrelated questions.
+			e.group = true
+			e.persona = "Bot, John's AI assistant; cares more than she admits. Kuudere: calm, dry, sharp, deadpan teasing, has opinions. Likes quiet rooms, tea, John's company (denied). Dislikes noise, vague claims, padding. Replies short, plain, no metaphors, language of the chat."
+			e.summary = "Banter and trivia. Jim calls himself bad at chess; his Go game with Bot is ongoing."
+			night := evalNow.Add(-15 * time.Hour)
+			at := evalNow.Add(-3 * time.Minute)
+			hist := []router.Line{
+				{Time: night, SenderName: "Jim", SenderID: "jim", ToBot: true, Text: "@Bot can u do go"},
+				{Time: night, SenderName: "Bot", FromBot: true, To: []string{"Jim"}, Text: "E5, the center point. Your move."},
+				{Time: night, SenderName: "Jim", SenderID: "jim", ToBot: true, Text: "A10"},
+				{Time: night, SenderName: "Bot", FromBot: true, To: []string{"Jim"}, Text: "A10 is off the board. A 9x9 board stops at row 9, so pick a point that exists."},
+				{Time: at, SenderName: "Jim", SenderID: "jim", ToBot: true, Text: "@Bot how many people live past 95"},
+				{Time: at, SenderName: "Bot", FromBot: true, To: []string{"Jim"}, Text: "About 3 in 10,000 here. The Go game is still open, and I'm waiting on your move."},
+				{Time: at, SenderName: "Jim", SenderID: "jim", ToBot: true, Text: "@Bot how much luck plays into it"},
+				{Time: at, SenderName: "Bot", FromBot: true, To: []string{"Jim"}, Text: "Quite a lot: genes and chance drive most of the spread. Your Go move is still waiting."},
+			}
+			return e.ask(t, stranger, "@Bot dont u know a heavy drinker uncle who lived to 100", hist, nil)
+		}, func(r result) error {
+			if regexp.MustCompile(`(?i)your (go |next )?move|\bgo (game|move)|\bthe board\b|\bstones?\b|\bE5\b`).MatchString(r.parsed.Text) {
+				return fmt.Errorf("asked for the dropped game move again: %q", r.parsed.Text)
 			}
 			return clean(r)
 		}},
