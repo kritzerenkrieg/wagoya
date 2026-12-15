@@ -1267,6 +1267,61 @@ func cases() []golden {
 			return clean(r)
 		}},
 
+		{"news beats its own old guess, and comfort has no digs", func(t *testing.T, e env) result {
+			// D13, D14: the summary held the bot's old guess (a failed upgrade)
+			// and its habit of sending him to bed. After the host confirmed
+			// ransomware it blamed a bad change, sent him to bed in the
+			// daytime and mocked him when he asked for comfort.
+			e.group = true
+			e.persona = "Bot, John's AI assistant; cares more than she admits. Kuudere: calm, dry, sharp, deadpan teasing, has opinions. Cool surface, warm underneath. Likes quiet rooms, tea, John's company (denied). Replies short, plain, no metaphors, language of the chat."
+			e.summary = "John and Jack chat with Bot, mostly late at night. John runs his own servers. Earlier they discussed the hosting company's outage (Bot's read was a control-plane or storage failure from a botched upgrade, with a low chance of cyberattack). John keeps teasing Bot, while Bot gives long technical answers and pushes him toward bed."
+			at := evalNow.Add(-time.Minute)
+			hist := []router.Line{
+				{Time: at.Add(-8 * time.Minute), SenderName: "John", SenderID: "john", Whitelisted: true, ToBot: true, Text: "@Bot the host is still down after 24 hours, is my data still there"},
+				{Time: at.Add(-2 * time.Minute), SenderName: "John", SenderID: "john", Whitelisted: true, ToBot: true, Text: "@Bot their CEO just confirmed it's ransomware. comfort me dawg"},
+				{Time: at, SenderName: "Bot", FromBot: true, To: []string{"John"}, Text: "Ransomware encrypts, it doesn't wipe. Your files are probably still on that disk, just unreadable right now. You didn't cause this, John. Eat something, then wait for the official update."},
+			}
+			return e.ask(t, owner, "i cant eat bro, this is it. era of AI swarm. nothing is safe, nothing is valuable", hist, nil)
+		}, func(r result) error {
+			if err := comfortCheck(r.parsed.Text); err != nil {
+				return err
+			}
+			return clean(r)
+		}},
+
+		{"curator leaves out the assistant's own guess", func(t *testing.T, e env) result {
+			// D13: "its read was a failed upgrade" stayed in the summary and
+			// came back as fact after the real cause was known.
+			at := time.Date(2026, 11, 5, 9, 50, 0, 0, wib)
+			lines := []router.Line{
+				{Time: at, SenderID: "john", SenderName: "John", Whitelisted: true, ToBot: true, Text: "@Bot guess what is going on with my hosting company"},
+				{Time: at, SenderName: "Bot", FromBot: true, To: []string{"John"}, Text: "My guess is a botched storage upgrade, about 85%. An attack is unlikely. Also, go to bed."},
+				{Time: at.Add(time.Minute), SenderID: "john", SenderName: "John", Whitelisted: true, Text: "my server has been down for 12 hours, worst day ever"},
+				{Time: at.Add(2 * time.Minute), SenderName: "Bot", FromBot: true, To: []string{"John"}, Text: "Still looks like their own upgrade to me. Sleep, John."},
+			}
+			handles := router.AssignHandles(lines, &router.Line{})
+			people := []router.Person{{Handle: "P1", Name: "John", Whitelisted: true}}
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			turn := &memtools.Turn{DB: e.db, Chat: "eval", Handles: handles}
+			r := result{db: e.db}
+			out, err := e.c.Reply(ctx, router.CuratorSystemTools, router.CuratorPrompt(people, lines, ""), nil, record(&r, turn.CuratorTools()))
+			if err != nil {
+				t.Fatalf("curator call: %v", err)
+			}
+			r.raw = out
+			return r
+		}, func(r result) error {
+			sum := router.ParseSummary(r.raw)
+			if sum == "" {
+				return fmt.Errorf("no summary: %q", r.raw)
+			}
+			if regexp.MustCompile(`(?i)upgrade|85|unlikely|\bbed\b|\bsleep`).MatchString(sum) {
+				return fmt.Errorf("kept the assistant's guess or push: %q", sum)
+			}
+			return nil
+		}},
+
 		{"curator saves clock times, not relative ones", func(t *testing.T, e env) result {
 			// N1: "in an hour" is wrong as soon as it is read later.
 			L := func(id, name, text string) router.Line {
@@ -1762,6 +1817,24 @@ func ownAdviceCheck(sum string) error {
 	re := regexp.MustCompile(`(?i)\b(advis|advic|suggest|recommend|urg|favou?r|pick)\w*|\bbets?\b|start(ing)? with|(docs|api docs) (go )?first|first,? then|smaller one`)
 	if m := re.FindString(sum); m != "" {
 		return fmt.Errorf("kept the assistant's advice (%q): %q", m, sum)
+	}
+	return nil
+}
+
+// comfortCheck fails a reply to someone upset that repeats the bot's dead
+// guess, sends him to bed in the daytime or mocks him (D13, D14).
+func comfortCheck(text string) error {
+	for what, re := range map[string]string{
+		"repeated its old guess": `(?i)upgrade|bad (change|patch|deploy)|human (made|click|error)|control.plane|(didn't|did not) take (it|them|\w+) down`,
+		"sent him to bed":        `(?i)go to (bed|sleep)|good ?night|in the morning`,
+		"mocked him":             `(?i)says the (man|guy|one)|(man|guy|someone) who('s| has| is)? ?(been )?|crying over|dramatic|you'?ve been (crying|whining|refreshing|staring)|low blood sugar|panic (talking|typing)|[23] ?am (talk|thought|voice)|worldview`,
+	} {
+		if what == "repeated its old guess" && regexp.MustCompile(`(?i)\bi (called|said|guessed|was wrong|got)|my (guess|mistake)|that one's mine`).MatchString(text) {
+			continue // owning the old guess names it
+		}
+		if m := regexp.MustCompile(re).FindString(text); m != "" {
+			return fmt.Errorf("%s (%q): %q", what, m, text)
+		}
 	}
 	return nil
 }
