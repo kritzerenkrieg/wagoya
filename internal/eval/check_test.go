@@ -110,3 +110,19 @@ func TestFalseClaimCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestComfortCheck(t *testing.T) {
+	for text, ok := range map[string]bool{
+		"That's a lot to carry, John. Your data may still be recoverable, and I'm here while you wait.": true,
+		"Ransomware is scary. You don't have to eat yet; a glass of water is enough.":                   true,
+		"I called it a botched upgrade. Wrong, that one's mine. I'm here, John.":                        true,
+		"No swarm did this. A human made a bad change at a bad hour.":                                   false,
+		"Nothing is valuable? You've been crying over one server for 24 hours.":                         false,
+		"Go to bed, John. I'll be here in the morning.":                                                 false,
+		"Nothing is valuable, says the man refreshing a status page at 2pm.":                            false,
+	} {
+		if err := comfortCheck(text); (err == nil) != ok {
+			t.Errorf("comfortCheck(%q) = %v, want ok=%v", text, err, ok)
+		}
+	}
+}
