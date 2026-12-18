@@ -60,11 +60,12 @@ func TestSaveFactChecksAndTiers(t *testing.T) {
 	// Jim is P2, Mary P1 (she spoke).
 	tr, call := turn(jim, "P2", "P1")
 	for in, want := range map[string]string{
-		`{"subject":"P2","content":"nurse"}`:                                 "short label",
-		`{"subject":"P9","content":"Job: nurse"}`:                            "no participant",
-		`{"subject":"P2","content":"Job: nurse","kind":"rumor"}`:             "kind must be",
-		`{"subject":"","content":"Job: nurse"}`:                              "subject is empty",
-		`{"subject":"P2","content":"Job: ` + strings.Repeat("x", 200) + `"}`: "too long",
+		`{"subject":"P2","content":"nurse"}`: "short label",
+		`{"subject":"P2","content":"Works night shifts at the city hospital emergency ward since 2024"}`: `you sent "Works night shifts at the city hospital emergency ward sinc…"`,
+		`{"subject":"P9","content":"Job: nurse"}`:                                                        "no participant",
+		`{"subject":"P2","content":"Job: nurse","kind":"rumor"}`:                                         "kind must be",
+		`{"subject":"","content":"Job: nurse"}`:                                                          "subject is empty",
+		`{"subject":"P2","content":"Job: ` + strings.Repeat("x", 200) + `"}`:                             "too long",
 	} {
 		if got := call("save_fact", in); !strings.Contains(got, want) {
 			t.Errorf("%s: got %q, want %q", in, got, want)

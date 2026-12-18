@@ -1995,7 +1995,13 @@ func (b *bot) curate(chat string, lines []router.Line) {
 	var saved int
 	var out string
 	if b.curatorLLM().SupportsTools() { // J3: the curator saves with the same checked tool
-		turn := &memtools.Turn{DB: b.db, Chat: chat, Handles: handles, Names: names, AfterSave: b.kickEmbedder}
+		turn := &memtools.Turn{DB: b.db, Chat: chat, Handles: handles, Names: names, AfterSave: b.kickEmbedder,
+			Compress: func(ctx context.Context, system, prompt string) (string, error) { // V2
+				var st llm.Stats
+				out, err := b.curatorLLM().Reply(llm.WithStats(ctx, &st), system, prompt, nil, nil)
+				b.account("profile compaction", st)
+				return out, err
+			}}
 		var st llm.Stats
 		out, err = b.curatorLLM().Reply(llm.WithStats(ctx, &st), router.CuratorSystemTools, prompt, nil, turn.CuratorTools())
 		b.account("curator "+chat, st)
