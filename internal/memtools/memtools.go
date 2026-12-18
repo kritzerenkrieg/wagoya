@@ -34,6 +34,9 @@ type Turn struct {
 	Curator   bool              // a curator pass (H1): everything it saves is inferred (J4)
 	Vectors   *Vectors          // J2 c: embedding search; nil means FTS only
 	AfterSave func()            // called after a fact is saved (wakes the embedder)
+	// Compress asks a model to rewrite text under system (V2: an over-long
+	// profile is shortened, not rejected); nil means no compaction.
+	Compress func(ctx context.Context, system, prompt string) (string, error)
 
 	// Scheduling (J7, J10).
 	ChatHasOwner bool                                                                   // a whitelisted person is in this chat
@@ -234,7 +237,7 @@ func (t *Turn) saveFact(ctx context.Context, subject, content, kind, source stri
 	case subject == "":
 		return "", errors.New("subject is empty")
 	case !labelRe.MatchString(content):
-		return "", errors.New(`content must start with a short label and a colon, e.g. "Job: nurse"`)
+		return "", fmt.Errorf(`content must start with a short label (a word or two, at most 24 characters) and a colon, then the fact, e.g. "Job: nurse"; you sent %q`, cutRunes(content, 60))
 	case utf8.RuneCountInString(content) > maxFact:
 		return "", fmt.Errorf("content is too long (max %d characters); compress it", maxFact)
 	case kind != "" && !slices.Contains(kinds, kind):
@@ -484,4 +487,12 @@ func (t *Turn) chatHistoryTool() llm.Tool {
 			return b.String()
 		},
 	}
+}
+
+// cutRunes cuts s to n runes, marking the cut.
+func cutRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
 }

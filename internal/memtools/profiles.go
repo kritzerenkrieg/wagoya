@@ -59,8 +59,11 @@ func (t *Turn) updateProfile(ctx context.Context, subject, text, reason string) 
 		return "", fmt.Errorf("reason is too long (max %d characters)", maxProfileReason)
 	case text == "":
 		return "", errors.New("profile is empty")
-	case len(strings.Fields(text)) > store.MaxProfileWords:
-		return "", fmt.Errorf("profile is too long (max %d words); tighten it", store.MaxProfileWords)
+	}
+	text = t.fitProfile(ctx, text)
+	switch n := len(strings.Fields(text)); {
+	case n > store.MaxProfileWords:
+		return "", fmt.Errorf("profile is %d words, max %d: cut at least %d words", n, store.MaxProfileWords, n-store.MaxProfileWords)
 	case router.MergesIdentities(text):
 		return "", errors.New("not saved: never say two people are the same person, interchangeable or alts")
 	}
@@ -72,6 +75,26 @@ func (t *Turn) updateProfile(ctx context.Context, subject, text, reason string) 
 	t.saved.Add(1)
 	log.Printf("profile of %s (%s) rewritten, %d words: %s", h, key, len(strings.Fields(text)), reason)
 	return "updated", nil
+}
+
+// fitProfile shortens an over-long profile with t.Compress (V2), at most
+// twice, each time aiming a little lower; what still doesn't fit is
+// returned as it is, for the caller to reject with its word count.
+func (t *Turn) fitProfile(ctx context.Context, text string) string {
+	for try := 1; try <= 2 && t.Compress != nil && len(strings.Fields(text)) > store.MaxProfileWords; try++ {
+		out, err := t.Compress(ctx, router.ProfileCompressSystem, router.ProfileCompressPrompt(text, store.MaxProfileWords-25*try))
+		if err != nil {
+			log.Printf("profile compaction: %v", err)
+			break
+		}
+		out = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(out), "<profile>"), "</profile>"))
+		if out == "" {
+			break
+		}
+		log.Printf("profile compacted from %d to %d words (V2)", len(strings.Fields(text)), len(strings.Fields(out)))
+		text = out
+	}
+	return text
 }
 
 func (t *Turn) readProfileTool() llm.Tool {
