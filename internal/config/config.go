@@ -60,9 +60,14 @@ type Config struct {
 	ResearchTokens  int    // W8: digest size per search; 0 = no deep search
 	APITools        bool   // I1: http_request + MCP tools for whitelisted requesters
 	MCPConfig       string // I3: path to mcp.json
-	EmbedModel      string // J2 c: OpenRouter embedding model for hybrid search; "" means off
-	DenyCooldown    time.Duration
-	DataDir         string
+	// R2: the owner's agent, off when AgentCommand is empty.
+	AgentCommand  []string
+	AgentModel    string
+	AgentTimeout  time.Duration
+	AgentMaxTurns int
+	EmbedModel    string // J2 c: OpenRouter embedding model for hybrid search; "" means off
+	DenyCooldown  time.Duration
+	DataDir       string
 }
 
 // LoadDotEnv sets variables from path that aren't already set. A missing file
@@ -205,6 +210,16 @@ func Load() (*Config, error) {
 	default:
 		return nil, fmt.Errorf("API_TOOLS must be true or false, got %q", v)
 	}
+	c.AgentCommand = strings.Fields(get("AGENT_COMMAND", ""))
+	if c.AgentTimeout, err = getDuration("AGENT_TIMEOUT", 15*time.Minute); err != nil {
+		return nil, err
+	}
+	if c.AgentMaxTurns, err = getInt("AGENT_MAX_TURNS", 60); err != nil {
+		return nil, err
+	}
+	if len(c.AgentCommand) > 0 && c.OpenRouterKey == "" { // R5: the cost check reads OpenRouter's key usage
+		return nil, fmt.Errorf("AGENT_COMMAND needs OPENROUTER_API_KEY")
+	}
 	if c.MCPConfig == "" {
 		c.MCPConfig = filepath.Join(c.DataDir, "mcp.json")
 	}
@@ -223,7 +238,8 @@ func Load() (*Config, error) {
 	if c.OpenRouterKey != "" {
 		c.Ready["openrouter"] = ProviderConf{get("OPENROUTER_MODEL", "deepseek/deepseek-v4.1-flash-1017")}
 	}
-	if c.LLMBaseURL != "" || c.LLMKey != "" { // G5: any OpenAI-compatible chat completions API
+	c.AgentModel = get("AGENT_MODEL", c.Ready["openrouter"].Model) // R2
+	if c.LLMBaseURL != "" || c.LLMKey != "" {                      // G5: any OpenAI-compatible chat completions API
 		m := get("LLM_MODEL", "")
 		if c.LLMBaseURL == "" || c.LLMKey == "" || m == "" {
 			return nil, fmt.Errorf("the openai provider needs LLM_BASE_URL, LLM_API_KEY and LLM_MODEL")

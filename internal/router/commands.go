@@ -11,7 +11,7 @@ import (
 // and never stored (L1, L2, M2, L12). Commands start with "!" (L12), so they
 // don't clash with other bots' "/" commands in the same group.
 type Command struct {
-	Name string   // "key", "reset", "mute", "unmute", "budget", "provider", "reasoning", "web", "time" or "help"
+	Name string   // "key", "reset", "mute", "unmute", "budget", "provider", "reasoning", "web", "time", "agent" or "help"
 	Args []string // the words after the name
 }
 
@@ -27,7 +27,7 @@ func ParseCommand(text string) (Command, bool) {
 		return Command{}, false
 	}
 	switch name := strings.ToLower(words[0]); name {
-	case "!key", "!reset", "!mute", "!unmute", "!budget", "!provider", "!reasoning", "!web", "!time", "!help":
+	case "!key", "!reset", "!mute", "!unmute", "!budget", "!provider", "!reasoning", "!web", "!time", "!agent", "!help":
 		return Command{Name: name[1:], Args: words[1:]}, true
 	}
 	return Command{}, false
@@ -93,7 +93,8 @@ const HelpText = "Owner commands:\n" +
 	"- !mute @person [30m|2h|1d]: mute someone in every chat, until !unmute or for a while\n" +
 	"- !unmute @person: lift a mute or a flood timeout\n" +
 	"- !mute: list who is muted\n" +
-	"- !key: stored API keys (DM only; send !key for details)"
+	"- !key: stored API keys (DM only; send !key for details)\n" +
+	"- !agent [new|stop]: the agent's state; new starts a fresh conversation, stop ends a running task"
 
 // ProviderInfo is one provider in the !provider list (L13). Model is empty
 // when its credentials aren't set.

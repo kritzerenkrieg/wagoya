@@ -388,6 +388,7 @@ type CLIResult struct {
 	Subtype           string             `json:"subtype"`
 	Result            string             `json:"result"`
 	CostUSD           float64            `json:"total_cost_usd"`
+	NumTurns          int                `json:"num_turns"`
 	PermissionDenials []PermissionDenial `json:"permission_denials"`
 }
 

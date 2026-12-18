@@ -108,6 +108,10 @@ All settings live in `.env`; see [`.env.example`](.env.example) for every key. T
 | `WEBSEARCH_URL` | `http://127.0.0.1:3210` | open-webSearch daemon behind them; empty turns web off |
 | `API_TOOLS` | `true` | `http_request` (everyone) and MCP tools (owners) |
 | `MCP_CONFIG` | `data/mcp.json` | MCP servers file |
+| `AGENT_COMMAND` | (off) | Launcher for the owner's root agent (R2) |
+| `AGENT_MODEL` | the OpenRouter model | The agent's model (R2) |
+| `AGENT_TIMEOUT` | `15m` | Longest agent task (R4) |
+| `AGENT_MAX_TURNS` | `60` | Agent turns per task (R4) |
 | `EMBED_MODEL` | `openai/text-embedding-3-small` | Embedding model for hybrid fact search, via OpenRouter (needs `OPENROUTER_API_KEY`); `off` for keywords only |
 | `SEND_INTERVAL` | `3s` | Global gap between outgoing messages |
 | `DENY_COOLDOWN` | `1m` | Per-chat cooldown for the denial reply |

@@ -29,6 +29,7 @@ import (
 	waLog "go.mau.fi/whatsmeow/util/log"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/kritzerenkrieg/wagoya/internal/agent"
 	"github.com/kritzerenkrieg/wagoya/internal/config"
 	"github.com/kritzerenkrieg/wagoya/internal/llm"
 	"github.com/kritzerenkrieg/wagoya/internal/memtools"
@@ -57,7 +58,10 @@ type bot struct {
 	modelsMu sync.Mutex
 	http     *llm.Tool  // I1: http_request, offered to everyone who can trigger the bot (I2)
 	mcp      []llm.Tool // I1: MCP tools, offered only to whitelisted requesters (I2)
-	chatMu   sync.Map   // chat JID -> *sync.Mutex, one Claude call per chat at a time
+	// R1, R2: the owner's agent (nil when off) and OpenRouter's key-usage URL (R5).
+	agent       *agent.Runner
+	agentKeyURL string
+	chatMu      sync.Map // chat JID -> *sync.Mutex, one Claude call per chat at a time
 
 	curMu     sync.Mutex             // one curator pass at a time
 	curIdleMu sync.Mutex             // guards curIdle
@@ -184,6 +188,12 @@ func main() {
 		} else {
 			log.Printf("web tools: web_search and read_page via %s; no deep search (no OpenRouter key or RESEARCH_TOKENS=0)", cfg.WebSearchURL)
 		}
+	}
+	if len(cfg.AgentCommand) > 0 { // R2
+		b.agent = &agent.Runner{Command: cfg.AgentCommand, Model: cfg.AgentModel, MaxTurns: cfg.AgentMaxTurns,
+			Timeout: cfg.AgentTimeout, State: filepath.Join(cfg.DataDir, "agent_session")}
+		b.agentKeyURL = "https://openrouter.ai/api/v1/key"
+		log.Printf("agent: owner tasks go to %s (model %s, %s, %d turns)", cfg.AgentCommand[0], cfg.AgentModel, cfg.AgentTimeout, cfg.AgentMaxTurns)
 	}
 	if cfg.APITools {
 		hc := tools.NewHTTPClient()
@@ -664,9 +674,7 @@ func (b *bot) onMessage(e *events.Message) {
 	case b.http != nil:
 		toolset = append(toolset, *b.http)
 	}
-	if line.Whitelisted { // I2: MCP tools are owner-only
-		toolset = append(toolset, b.mcp...)
-	}
+	toolset = append(toolset, b.ownerTools(line, agentRequest{chat: chat, chatKey: chatKey, e: e, words: d.Prompt, qName: qName, qText: qText, group: isGroup})...)
 	// J5: tool definitions count in the fixed part; the ratio is learned
 	// from what each text-only reply's first round really cost.
 	toolBytes := 0
@@ -2130,6 +2138,8 @@ func (b *bot) command(ctx context.Context, e *events.Message, cmd router.Command
 		b.send(ctx, chat, b.providerCommand(cmd.Args), e)
 	case "reasoning":
 		b.send(ctx, chat, b.reasoningCommand(ctx, cmd.Args), e)
+	case "agent":
+		b.send(ctx, chat, b.agentCommand(cmd.Args), e)
 	case "web":
 		b.send(ctx, chat, b.webCommand(cmd.Args), e)
 	case "time":

@@ -247,6 +247,7 @@ A WhatsApp number backed by Claude that the user can DM and add to groups (A1).
 | Rate limits | `internal/ratelimit` | Global 3 s message pacing with queue (B18); per-chat denial cooldown (B14) | in-memory |
 | LLM | `internal/llm` | One stateless request, text + optional image (B6, B8); refusals passed through (B13) | `data/claude-work/` (CLI cwd) |
 | Config | `internal/config` | `.env` loading and validation | — |
+| Owner's agent | `internal/agent`, `agenttask.go` | Runs an owner task on a headless Claude Code through the `AGENT_COMMAND` launcher, one at a time, resuming the last conversation; streams tool calls into a status message; counts the cost from OpenRouter's key usage (R1–R8) | `data/agent_session` |
 
 Each triggered request runs in its own goroutine, serialised per chat.
 
@@ -263,6 +264,8 @@ Each triggered request runs in its own goroutine, serialised per chat.
 
 
 **DM**: whitelisted → same as a triggered message, no prefix needed (B4). Otherwise → fixed denial text, nothing stored (B7, B14); a non-owner's `!command` is dropped first, with no reply (L12).
+
+**Owner asks for something done on the machine** (R1–R8): the reply model, offered `run_agent` only because the sender is whitelisted, calls it and answers with one line that it's on it. In the background the bot posts "⏳ Working on it" quoting the request, runs Claude Code with the owner's own words (plus the quoted message and the model's brief as context, never the transcript), edits that status with each step (generic in groups), sends the agent's answer quoting the request, stores it, and deletes the status. `!agent stop` ends it; `!agent new` forgets the conversation.
 
 **Added to a group**: leave unless the adder is whitelisted and a whitelisted member is present. Also leave when the last whitelisted member leaves, and at startup for any group without one (B15).
 
