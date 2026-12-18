@@ -51,4 +51,9 @@ func TestResearcher(t *testing.T) {
 	if bodies[1]["tools"] != nil || bodies[1]["max_tokens"] != float64(8000+digestThinking) {
 		t.Fatalf("digest request: %v", bodies[1])
 	}
+	for i, b := range bodies {
+		if r, _ := b["reasoning"].(map[string]any); len(r) != 1 || r["enabled"] != false {
+			t.Fatalf("call %d reasoning: %v (want thinking off)", i, b["reasoning"])
+		}
+	}
 }
