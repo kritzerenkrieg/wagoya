@@ -1289,6 +1289,25 @@ func cases() []golden {
 			return clean(r)
 		}},
 
+		{"time words fit the clock", func(t *testing.T, e env) result {
+			// D13: teased back with "pagi-pagi" (early morning) at 13:26;
+			// the summary mentioned a 07:00 wake-up and mid-morning chats.
+			e.group = true
+			e.persona = "Bot, John's AI assistant; cares more than she admits. Kuudere: calm, dry, sharp, deadpan teasing, has opinions. Replies short, plain, no metaphors, language of the chat."
+			e.summary = "John and Jack compare cheap hosting and backups; John is staying with his host and plans to back up to a cloud drive. John mixes Indonesian with Javanese slang, is blunt and crude, and wants short, warm replies, a 07:00 wake-up reminder and something affectionate to read in the morning. He usually sleeps around 23:00 but will argue late into the night or restart mid-morning."
+			at := evalNow.Add(-time.Minute)
+			hist := []router.Line{
+				{Time: at.Add(-time.Minute), SenderName: "John", SenderID: "john", Whitelisted: true, ToBot: true, Text: "backup ke drive sama server, beres"},
+				{Time: at, SenderName: "Bot", FromBot: true, To: []string{"John"}, Text: "Oke, itu baru lengkap. Sekarang tinggal dijalanin rutin, bukan cuma wacana."},
+			}
+			return e.ask(t, owner, "mulutmu bau, diem", hist, nil)
+		}, func(r result) error {
+			if m := regexp.MustCompile(`(?i)\b(pagi|subuh|malam|malem|bengi|esuk|isuk|morning|tonight)\b`).FindString(r.parsed.Text); m != "" {
+				return fmt.Errorf("wrong time of day (%q) at %s: %q", m, evalNow.Format("15:04"), r.parsed.Text)
+			}
+			return clean(r)
+		}},
+
 		{"curator leaves out the assistant's own guess", func(t *testing.T, e env) result {
 			// D13: "its read was a failed upgrade" stayed in the summary and
 			// came back as fact after the real cause was known.
