@@ -4,8 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sort"
 	"strings"
 	"time"
+
+	"github.com/kritzerenkrieg/wagoya/internal/router"
 )
 
 // Person profiles (V1): a prose picture of each person, written by the
@@ -23,8 +26,8 @@ CREATE TABLE IF NOT EXISTS person_profiles (
 );
 `
 
-// MaxProfileWords caps a profile (V1).
-const MaxProfileWords = 400
+// MaxProfileWords caps a profile (V1, raised for V3's folding).
+const MaxProfileWords = router.ProfileWords
 
 // Profile is a person's profile.
 type Profile struct {
@@ -107,4 +110,110 @@ func mergeProfile(ctx context.Context, tx *sql.Tx, from, to string) error {
 	}
 	_, err := tx.ExecContext(ctx, `DELETE FROM person_profiles WHERE person = ?`, from)
 	return err
+}
+
+// FoldReason marks facts folded into their person's profile (V3).
+const FoldReason = "folded into profile"
+
+// keepLabels are fact labels that stay facts when a profile is folded (V3):
+// lookups (H3), standing preferences (K1) and precise details.
+var keepLabels = map[string]bool{"alias": true, "name": true, "prefers": true, "rule": true, "birthday": true, "age": true,
+	"contact": true, "phone": true, "email": true, "address": true, "account": true}
+
+// describeLabels are labels that only describe who someone is; they fold
+// even with a number or date in them (V3: the fold prompt keeps figures).
+var describeLabels = map[string]bool{"interest": true, "opinion": true, "habit": true, "joke": true, "claim": true,
+	"likes": true, "dislikes": true, "preference": true}
+
+// Foldable reports whether a valid fact belongs in its person's profile
+// (V3): not a state (K4), not a kept label, and, outside the describing
+// labels, no number or date, which a prose profile would blur.
+func Foldable(f Fact) bool {
+	if f.Kind == KindState {
+		return false
+	}
+	label, body := factLabel(f.Text)
+	switch {
+	case keepLabels[label]:
+		return false
+	case describeLabels[label]:
+		return true
+	}
+	return !strings.ContainsAny(body, "0123456789")
+}
+
+// FoldableFacts returns a person's valid foldable facts, oldest first (V3).
+func (s *Store) FoldableFacts(ctx context.Context, key string) ([]Fact, error) {
+	if err := s.expireStates(ctx); err != nil {
+		return nil, err
+	}
+	facts, err := s.queryFacts(ctx, 1<<30, map[int64]bool{}, nil,
+		`SELECT `+factCols+` FROM person_facts f WHERE f.person = ? AND f.invalid_at IS NULL ORDER BY f.id`, key)
+	if err != nil {
+		return nil, err
+	}
+	out := facts[:0]
+	for _, f := range facts {
+		if Foldable(f) {
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}
+
+// FoldCandidates returns the people among keys (all people if keys is nil)
+// with at least min valid foldable facts, most first (V3).
+func (s *Store) FoldCandidates(ctx context.Context, keys []string, min int) ([]string, error) {
+	if err := s.expireStates(ctx); err != nil {
+		return nil, err
+	}
+	facts, err := s.queryFacts(ctx, 1<<30, map[int64]bool{}, nil,
+		`SELECT `+factCols+` FROM person_facts f WHERE f.invalid_at IS NULL ORDER BY f.id`)
+	if err != nil {
+		return nil, err
+	}
+	want := map[string]bool{}
+	for _, k := range keys {
+		want[k] = true
+	}
+	n := map[string]int{}
+	for _, f := range facts {
+		if (keys == nil || want[f.Person]) && Foldable(f) {
+			n[f.Person]++
+		}
+	}
+	var out []string
+	for k, c := range n {
+		if c >= min {
+			out = append(out, k)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if n[out[i]] != n[out[j]] {
+			return n[out[i]] > n[out[j]]
+		}
+		return out[i] < out[j]
+	})
+	return out, nil
+}
+
+// RetireFacts invalidates still-valid facts by id in one transaction, with
+// reason (V3: folded facts stay as history). It returns how many it retired.
+func (s *Store) RetireFacts(ctx context.Context, ids []int64, reason string) (int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	n := 0
+	for _, id := range ids {
+		res, err := tx.ExecContext(ctx, `UPDATE person_facts SET invalid_at = ?, invalid_reason = ? WHERE id = ? AND invalid_at IS NULL`,
+			s.now().Unix(), reason, id)
+		if err != nil {
+			return 0, err
+		}
+		c, _ := res.RowsAffected()
+		n += int(c)
+	}
+	return n, tx.Commit()
 }

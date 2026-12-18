@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseWhitelist(t *testing.T) {
 	pn, err := ParseWhitelist(" 6281234567890, 6289876543210 ,, ")
@@ -86,5 +89,23 @@ func TestEmbedModel(t *testing.T) {
 	t.Setenv("EMBED_MODEL", "off")
 	if c, _ := Load(); c.EmbedModel != "" {
 		t.Fatalf("off: %q", c.EmbedModel)
+	}
+}
+
+// W2: CONTEXT_TOKENS is the one cap on a call, default 1,000,000, at least 32,000.
+func TestContextTokens(t *testing.T) {
+	clearProviders(t)
+	t.Setenv("ANTHROPIC_API_KEY", "a")
+	t.Setenv("CONTEXT_TOKENS", "")
+	if c, err := Load(); err != nil || c.ContextTokens != 1000000 {
+		t.Fatalf("default: %v %v", c, err)
+	}
+	t.Setenv("CONTEXT_TOKENS", "200000")
+	if c, err := Load(); err != nil || c.ContextTokens != 200000 {
+		t.Fatalf("set: %v", err)
+	}
+	t.Setenv("CONTEXT_TOKENS", "8000")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "at least 32000") {
+		t.Fatalf("too small: %v", err)
 	}
 }

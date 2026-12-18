@@ -163,21 +163,20 @@ func claudeEffort(e string) string {
 
 const maxRounds = 8 // client tool rounds + pause_turn continuations
 
-// MaxCallTokens caps the input of every model call (W2): above 100k tokens
-// some models bill the whole call at a higher rate. The prompt is fitted
-// below it, leaving ToolHeadroom for tool rounds; if a round's results would
-// still push the next call past it, they are withheld and the model answers
-// with what it has.
-const (
-	MaxCallTokens = 96000
-	ToolHeadroom  = 16000
-)
+// MaxCallTokens caps the input of every model call (W2): CONTEXT_TOKENS,
+// set once at startup (default 1,000,000, the current model's context). The
+// prompt is fitted below it, leaving ToolHeadroom for tool rounds; if a
+// round's results would still push the next call past it, they are withheld
+// and the model answers with what it has.
+var MaxCallTokens = 1_000_000
+
+const ToolHeadroom = 16000
 
 // resultBytesPerToken is a deliberately low estimate (more tokens per byte
 // than usual), so the cap errs on the safe side.
 const resultBytesPerToken = 2.5
 
-const overLimitResult = "[Not shown: this reply has reached its 96k-token limit. Answer now with what you have, and say what you couldn't check.]"
+const overLimitResult = "[Not shown: this reply has reached its token limit. Answer now with what you have, and say what you couldn't check.]"
 
 // overLimit reports whether a call of prompt+output tokens plus these new
 // tool results would pass MaxCallTokens.

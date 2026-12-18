@@ -3,11 +3,13 @@ package memtools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/kritzerenkrieg/wagoya/internal/router"
+	"github.com/kritzerenkrieg/wagoya/internal/store"
 )
 
 // V1: the curator rewrites a profile only with a reason; replies read it.
@@ -29,7 +31,7 @@ func TestProfileTools(t *testing.T) {
 	if out := run(`{"subject":"Mary","profile":"x","reason":"y"}`); !strings.HasPrefix(out, "error") {
 		t.Fatalf("name instead of handle: %s", out)
 	}
-	if out := run(`{"subject":"P1","profile":"` + strings.Repeat("word ", 401) + `","reason":"y"}`); !strings.Contains(out, "profile is 401 words, max 400: cut at least 1 words") {
+	if out := run(`{"subject":"P1","profile":"` + strings.Repeat("word ", store.MaxProfileWords+1) + `","reason":"y"}`); !strings.Contains(out, fmt.Sprintf("profile is %d words, max %d: cut at least 1 words", store.MaxProfileWords+1, store.MaxProfileWords)) {
 		t.Fatalf("too long: %s", out)
 	}
 	if out := run(`{"subject":"P1","profile":"Mary is a civil engineer and P2's oldest friend; she teases him.","reason":"she said she started at a firm"}`); out != "updated" || cur.Saved() != 1 {
@@ -58,7 +60,7 @@ func TestProfileTools(t *testing.T) {
 func TestProfileCompaction(t *testing.T) {
 	db, _ := setup(t)
 	ctx := context.Background()
-	long := strings.Repeat("Mary is a civil engineer. ", 100) // 500 words
+	long := strings.Repeat("Mary is a civil engineer. ", (store.MaxProfileWords+100)/5) // 100 words over
 	var prompts []string
 	answers := []string{}
 	cur := &Turn{DB: db, Chat: "g", Handles: map[string]string{"P1": "mary", "P2": "john"}, Names: map[string]string{"P1": "Mary", "P2": "John"},
@@ -77,7 +79,7 @@ func TestProfileCompaction(t *testing.T) {
 	}
 
 	answers = []string{"<profile>Mary is a civil engineer and P2's oldest friend.</profile>"}
-	if out := run(long); out != "updated" || len(prompts) != 1 || !strings.Contains(prompts[0], "Limit: 375 words. This one has 500.") {
+	if out := run(long); out != "updated" || len(prompts) != 1 || !strings.Contains(prompts[0], fmt.Sprintf("Limit: %d words. This one has %d.", store.MaxProfileWords-25, len(strings.Fields(long)))) {
 		t.Fatalf("compacted once: %s %q", out, prompts)
 	}
 	if p, _ := db.GetProfile(ctx, "mary"); p.Text != "Mary is a civil engineer and John's oldest friend." {
@@ -85,8 +87,8 @@ func TestProfileCompaction(t *testing.T) {
 	}
 
 	prompts = nil
-	answers = []string{strings.Repeat("too long ", 210), strings.Repeat("still long ", 205)}
-	if out := run(long); out != "error: profile is 410 words, max 400: cut at least 10 words" || len(prompts) != 2 || !strings.Contains(prompts[1], "Limit: 350 words") {
+	answers = []string{strings.Repeat("too long ", (store.MaxProfileWords+20)/2), strings.Repeat("still long ", (store.MaxProfileWords+10)/2)}
+	if out := run(long); out != fmt.Sprintf("error: profile is %d words, max %d: cut at least %d words", store.MaxProfileWords+10, store.MaxProfileWords, 10) || len(prompts) != 2 || !strings.Contains(prompts[1], fmt.Sprintf("Limit: %d words", store.MaxProfileWords-50)) {
 		t.Fatalf("two tries: %s %q", out, prompts)
 	}
 

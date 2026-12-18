@@ -121,8 +121,8 @@ func (r *Researcher) run(ctx context.Context, what string, req orRequest) (strin
 		parent.Cost += resp.Usage.Cost
 		parent.WebSearches += resp.Usage.ServerToolUse.WebSearchRequests
 	}
-	log.Printf("research %s: %d prompt + %d output tokens, %d searches, $%.5f via %s",
-		what, resp.Usage.PromptTokens, resp.Usage.CompletionTokens, resp.Usage.ServerToolUse.WebSearchRequests, resp.Usage.Cost, resp.Provider)
+	log.Printf("research %s: %d prompt + %d output tokens (%d thinking), %d searches, $%.5f via %s",
+		what, resp.Usage.PromptTokens, resp.Usage.CompletionTokens, resp.Usage.CompletionTokensDetails.ReasoningTokens, resp.Usage.ServerToolUse.WebSearchRequests, resp.Usage.Cost, resp.Provider)
 	if len(resp.Choices) == 0 {
 		return "", errors.New("openrouter: no choices in response")
 	}
