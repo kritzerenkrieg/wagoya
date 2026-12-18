@@ -1933,7 +1933,7 @@ func TestGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	effort := config.DefaultEffort // Y1: the effort every provider starts at
-	client := func(model string) llm.Client {
+	client := func(model, effort string) llm.Client {
 		switch {
 		case cfg.Provider == "openrouter":
 			return llm.NewOpenRouter(cfg.OpenRouterKey, model, effort)
@@ -1944,16 +1944,19 @@ func TestGolden(t *testing.T) {
 		}
 		return nil
 	}
-	c := client(cfg.Model)
+	// Experiments on reasoning: EVAL_CURATOR_EFFORT for the curator and flood
+	// check, EVAL_REPLY_EFFORT for replies; both default to Y1's effort.
+	curEffort, repEffort := envOr("EVAL_CURATOR_EFFORT", effort), envOr("EVAL_REPLY_EFFORT", effort)
+	c := client(cfg.Model, curEffort)
 	if c == nil {
 		t.Skip("the golden set needs an API provider")
 	}
 	// Experiments: replies on another model (curator and flood stay on
 	// MODEL), first tries only, replies dumped. Such runs never stamp.
-	replyModel, experiment := cfg.Model, false
-	reply := c
+	replyModel, experiment := cfg.Model, curEffort != effort || repEffort != effort
+	reply := client(cfg.Model, repEffort)
 	if m := os.Getenv("EVAL_REPLY_MODEL"); m != "" && m != cfg.Model {
-		replyModel, reply, experiment = m, client(m), true
+		replyModel, reply, experiment = m, client(m, repEffort), true
 	}
 	if os.Getenv("EVAL_TRIES") != "" || os.Getenv("EVAL_DUMP") != "" {
 		experiment = true
@@ -1994,7 +1997,7 @@ func TestGolden(t *testing.T) {
 	cost := replyCost + otherCost
 	t.Logf("golden set: %d cases, %d failed, cost $%.4f (budget $%.2f), model %s, embeddings %q", len(cases()), failed.Load(), cost, budget, cfg.Model, cfg.EmbedModel)
 	if experiment {
-		t.Logf("experiment: replies on %s ($%.4f), rest on %s ($%.4f)", replyModel, replyCost, cfg.Model, otherCost)
+		t.Logf("experiment: replies on %s at %s ($%.4f), curator and flood on %s at %s ($%.4f)", replyModel, repEffort, replyCost, cfg.Model, curEffort, otherCost)
 	}
 	if cost > budget {
 		t.Errorf("over budget: $%.4f > $%.2f", cost, budget)
@@ -2111,4 +2114,12 @@ func debateThread(ts time.Time) []router.Line {
 		l(4, "Jim", "@Jack bro this bot is roasting hot dogs"),
 		l(4, "Jack", "good"),
 	}
+}
+
+// envOr is the environment variable k, or def when it is unset.
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
 }

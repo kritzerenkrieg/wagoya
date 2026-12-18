@@ -134,6 +134,9 @@ type orResponse struct {
 		PromptTokensDetails struct {
 			CachedTokens int `json:"cached_tokens"`
 		} `json:"prompt_tokens_details"`
+		CompletionTokensDetails struct {
+			ReasoningTokens int `json:"reasoning_tokens"`
+		} `json:"completion_tokens_details"`
 		ServerToolUse struct {
 			WebSearchRequests int `json:"web_search_requests"`
 		} `json:"server_tool_use_details"`
@@ -337,6 +340,7 @@ func (c *orClient) post(ctx context.Context, body orRequest) (*orResponse, error
 		st.Rounds++
 		st.PromptTokens += out.Usage.PromptTokens
 		st.OutputTokens += out.Usage.CompletionTokens
+		st.ThinkingTokens += out.Usage.CompletionTokensDetails.ReasoningTokens
 		st.CachedTokens += out.Usage.PromptTokensDetails.CachedTokens // P1
 		if out.Provider != "" && !slices.Contains(st.Providers, out.Provider) {
 			st.Providers = append(st.Providers, out.Provider)

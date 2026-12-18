@@ -108,6 +108,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	llm.MaxCallTokens = cfg.ContextTokens // W2: the one cap on a call's input
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		log.Fatal(err)
 	}
@@ -277,7 +278,7 @@ func (b *bot) onEvent(evt any) {
 			b.resolveWhitelist()
 			b.auditGroups()
 			b.guessMerges()
-			b.schedOnce.Do(func() { go b.runScheduler(); go b.backfillProfiles() }) // V1: backfill
+			b.schedOnce.Do(func() { go b.runScheduler(); go func() { b.backfillProfiles(); b.foldProfiles(nil) }() }) // V1: backfill, V3: fold
 		}()
 	case *events.JoinedGroup:
 		go b.onJoined(e)
@@ -1643,7 +1644,7 @@ func (b *bot) auditGroups() {
 // promptBudget is the token budget the prompt is fitted to (B17, W2): at most
 // llm.MaxCallTokens, less room for tool rounds when tools are on.
 func (b *bot) promptBudget(tools bool) int {
-	n := min(b.cfg.ContextTokens, llm.MaxCallTokens)
+	n := llm.MaxCallTokens // W2: CONTEXT_TOKENS
 	if tools && b.replyLLM().SupportsTools() {
 		n -= llm.ToolHeadroom
 		if b.webTools != nil { // W8: room for three digests
@@ -2025,6 +2026,7 @@ func (b *bot) curate(chat string, lines []router.Line) {
 		}
 	}
 	log.Printf("curator: %s read %d messages, saved %d facts/aliases, summary %d words", chat, len(lines), saved, len(strings.Fields(summary)))
+	go b.foldProfiles(keys) // V3: after this pass releases the lock
 	if saved > 0 {
 		b.guessMerges() // new name-only profiles may belong to someone known
 	}
@@ -2208,7 +2210,7 @@ func logStats(what string, st llm.Stats, day float64) {
 	if len(st.Providers) > 0 { // P1
 		via = " via " + strings.Join(st.Providers, ",")
 	}
-	log.Printf("cost %s: $%.5f, %d rounds, %d prompt (%d cached) + %d output tokens%s%s", what, st.Cost, st.Rounds, st.PromptTokens, st.CachedTokens, st.OutputTokens, via, extra)
+	log.Printf("cost %s: $%.5f, %d rounds, %d prompt (%d cached) + %d output tokens (%d thinking)%s%s", what, st.Cost, st.Rounds, st.PromptTokens, st.CachedTokens, st.OutputTokens, st.ThinkingTokens, via, extra)
 }
 
 // ---- L5: group member awareness ----

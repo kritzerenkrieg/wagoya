@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -390,5 +391,83 @@ func TestSchedulerShutdownCutsPendingSend(t *testing.T) {
 	jobs, err := db.DueJobs(ctx, now.Add(48*time.Hour))
 	if err != nil || len(jobs) != 1 || jobs[0].ID != daily || !jobs[0].NextAt.After(now) {
 		t.Fatalf("after sending: want only the daily job, moved past now: %+v %v", jobs, err)
+	}
+}
+
+// V3: facts are folded in batches; a batch is retired only after its
+// profile is saved, and an over-long rewrite is compacted or stops the fold.
+func TestFoldPerson(t *testing.T) {
+	ctx := context.Background()
+	letters := func(i int) string { // distinct words without digits, so every fact folds
+		return string(rune('a'+i/676%26)) + string(rune('a'+i/26%26)) + string(rune('a'+i%26))
+	}
+	setup := func(t *testing.T, n int) *store.Store {
+		db, err := store.Open(filepath.Join(t.TempDir(), "b.db"), 16)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { db.Close() })
+		for i := range n {
+			db.AddPersonFacts(ctx, "ann", store.Source{Tier: store.TierInferred}, []string{"Interest: hobby" + letters(i) + "x topic" + letters(i) + "y"})
+		}
+		db.AddPersonFacts(ctx, "ann", store.Source{Tier: store.TierOwner}, []string{"Alias: Annie"})
+		return db
+	}
+	valid := func(db *store.Store) int {
+		f, _ := db.PersonFacts(ctx, []string{"ann"})
+		return len(f["ann"])
+	}
+
+	db := setup(t, 450)
+	var calls []string
+	ask := func(system, prompt string) (string, error) {
+		calls = append(calls, system)
+		return "<profile>Ann loves many hobbies; she and P2 are old friends.</profile>", nil
+	}
+	n, err := foldPerson(ctx, db, "ann", "Ann", ask, func() bool { return false })
+	if err != nil || n != 450 || len(calls) != 3 || valid(db) != 1 {
+		t.Fatalf("folded %d, %v, %d calls, %d valid left", n, err, len(calls), valid(db))
+	}
+	if p, _ := db.GetProfile(ctx, "ann"); strings.Contains(p.Text, "P2") || !strings.Contains(p.Text, "hobbies") {
+		t.Fatalf("profile: %q", p.Text)
+	}
+
+	db = setup(t, 450)
+	calls = nil
+	tries := 0
+	failing := func(system, prompt string) (string, error) {
+		if tries++; tries == 2 {
+			return "", errors.New("model down")
+		}
+		return ask(system, prompt)
+	}
+	if n, err := foldPerson(ctx, db, "ann", "Ann", failing, func() bool { return false }); err == nil || n != 200 || valid(db) != 251 {
+		t.Fatalf("failure keeps the rest: %d %v, %d valid", n, err, valid(db))
+	}
+
+	db = setup(t, 50)
+	long := "<profile>" + strings.Repeat("word ", store.MaxProfileWords+50) + "</profile>"
+	calls = nil
+	compacting := func(system, prompt string) (string, error) {
+		calls = append(calls, system)
+		if system == router.ProfileCompressSystem {
+			return "Ann, shortened.", nil
+		}
+		return long, nil
+	}
+	if n, err := foldPerson(ctx, db, "ann", "Ann", compacting, func() bool { return false }); err != nil || n != 50 || len(calls) != 2 {
+		t.Fatalf("compacted: %d %v %v", n, err, calls)
+	}
+	if p, _ := db.GetProfile(ctx, "ann"); p.Text != "Ann, shortened." {
+		t.Fatalf("compacted profile: %q", p.Text)
+	}
+
+	db = setup(t, 50)
+	stuck := func(system, prompt string) (string, error) { return long, nil }
+	if n, err := foldPerson(ctx, db, "ann", "Ann", stuck, func() bool { return false }); err == nil || n != 0 || valid(db) != 51 {
+		t.Fatalf("still too long must retire nothing: %d %v, %d valid", n, err, valid(db))
+	}
+	if p, _ := db.GetProfile(ctx, "ann"); p.Text != "" {
+		t.Fatalf("an over-long profile was saved: %d words", len(strings.Fields(p.Text)))
 	}
 }

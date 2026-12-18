@@ -81,6 +81,7 @@ func TestOpenRouterToolLoop(t *testing.T) {
 // W2: tool results that would push the next call past MaxCallTokens are
 // withheld, and the model must answer without more tools.
 func TestOpenRouterCallTokenCap(t *testing.T) {
+	capAt(t, 96000)
 	call := func(w http.ResponseWriter, _ map[string]any) {
 		json.NewEncoder(w).Encode(map[string]any{"usage": map[string]any{"prompt_tokens": 90000, "completion_tokens": 200},
 			"choices": []any{map[string]any{"finish_reason": "tool_calls", "message": map[string]any{"role": "assistant", "content": "",
@@ -97,7 +98,7 @@ func TestOpenRouterCallTokenCap(t *testing.T) {
 	}
 	second := (*reqs)[1]
 	msgs, _ := json.Marshal(second["messages"])
-	if strings.Contains(string(msgs), "xxxx") || !strings.Contains(string(msgs), "96k-token limit") {
+	if strings.Contains(string(msgs), "xxxx") || !strings.Contains(string(msgs), "reached its token limit") {
 		t.Fatalf("big result not withheld: %.300s", msgs)
 	}
 	if second["tool_choice"] != "none" {
@@ -106,11 +107,12 @@ func TestOpenRouterCallTokenCap(t *testing.T) {
 }
 
 func TestOverLimit(t *testing.T) {
+	capAt(t, 96000)
 	if overLimit(50000, 1000, []string{strings.Repeat("x", 10000)}) {
 		t.Fatal("small round flagged")
 	}
 	if !overLimit(95000, 500, []string{strings.Repeat("x", 2000)}) {
-		t.Fatal("round past 96k not flagged")
+		t.Fatal("round past the cap not flagged")
 	}
 }
 
@@ -197,7 +199,8 @@ func TestOpenRouterStats(t *testing.T) {
 		return func(w http.ResponseWriter, _ map[string]any) {
 			json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{
 				"message": map[string]any{"role": "assistant", "content": content, "tool_calls": calls}}},
-				"usage": map[string]any{"cost": cost, "prompt_tokens": 1000, "completion_tokens": 50}})
+				"usage": map[string]any{"cost": cost, "prompt_tokens": 1000, "completion_tokens": 50,
+					"completion_tokens_details": map[string]any{"reasoning_tokens": 30}}})
 		}
 	}
 	calls := []any{
@@ -211,7 +214,7 @@ func TestOpenRouterStats(t *testing.T) {
 	if err != nil || out != "hi" {
 		t.Fatalf("out %q err %v", out, err)
 	}
-	if st.Rounds != 2 || st.PromptTokens != 2000 || st.OutputTokens != 100 || st.WebSearches != 1 || st.Cost < 0.00249 || st.Cost > 0.00251 {
+	if st.Rounds != 2 || st.PromptTokens != 2000 || st.OutputTokens != 100 || st.ThinkingTokens != 60 || st.WebSearches != 1 || st.Cost < 0.00249 || st.Cost > 0.00251 {
 		t.Fatalf("stats %+v", st)
 	}
 }
@@ -240,4 +243,11 @@ func TestOpenAICompatRequest(t *testing.T) {
 	if hdr.Get("Authorization") != "Bearer k" || hdr.Get("X-Title") != "" {
 		t.Fatalf("headers: %v", hdr)
 	}
+}
+
+// capAt sets MaxCallTokens (W2: CONTEXT_TOKENS) for one test.
+func capAt(t *testing.T, n int) {
+	old := MaxCallTokens
+	MaxCallTokens = n
+	t.Cleanup(func() { MaxCallTokens = old })
 }

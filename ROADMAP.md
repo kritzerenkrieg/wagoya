@@ -205,14 +205,15 @@ flowchart LR
 **Exit:** a week in which the agent answers personal questions in line with who people are, and profiles change only with logged reasons.
 
 - [ ] Profiles written by the curator, read by the agent (V1). Done when: store tests cover replacing, the backfill list and merging; memtools tests cover the reason requirement, the 400-word cap, handles removed, and reading by handle or name; router tests cover the curator prompt, the backfill parse and the `<people>` line; and live, after deploy the backfill writes profiles for people with 5+ facts, curator logs show profile rewrites with reasons (not every pass), and "what do you think of me?" makes the agent call `read_profile`.
+- [ ] Fold facts into profiles (V3). Done when: store tests cover which facts fold, the threshold and retiring as history; `TestFoldPerson` covers batching, a failed batch, compaction and a rewrite that stays too long; and live, after the first fold the largest person keeps only kept-kind facts and a profile of at most 1024 words.
 
 ## Phase W: Own web tools and call size
 
-**Goal:** web answers stay cheap and no model call passes 96k tokens.
-**Exit:** a week of live use where web replies cost about as much as plain ones, and no `cost` line shows a prompt over 96k for a single call.
+**Goal:** web answers stay cheap and no model call passes `CONTEXT_TOKENS`.
+**Exit:** a week of live use where web replies cost about as much as plain ones, and no `cost` line shows a prompt over `CONTEXT_TOKENS` for a single call.
 
 - [ ] Own web tools (W1). Done when: tools tests cover search trimming, page offsets, bad URLs and daemon errors; the OpenRouter test shows no `openrouter:` server tools are sent; `WEBSEARCH_LIVE=http://127.0.0.1:3210 go test ./internal/tools -run Live` passes against the daemon; and live, after deploy `open-websearch.service` is running and "@<BOT_NAME> search the web: ..." makes the agent call `web_search`.
-- [ ] 96k per call (W2). Done when: llm tests cover withholding results past the cap and `tool_choice` none; and live, no single call over 96k tokens shows in a day of `cost` lines.
+- [ ] One cap per call (W2). Done when: llm tests cover withholding results past the cap and `tool_choice` none, config tests cover the default and floor; and live, no single call over `CONTEXT_TOKENS` shows in a day of `cost` lines.
 - [ ] Search instead of hedging (W3). Done when: the golden cases "searches the web for current figures instead of hedging" and "doesn't search the web for small talk" pass, and live, a question about current figures gets a sourced answer without being told to search.
 - [ ] Dig, then answer from the results (W4). Done when: the golden case "answers a comparison from the page it read instead of saying it found nothing" passes, and live, a model-comparison question gets figures from the pages it read.
 - [ ] Search chat claims, guard hedges (W5). Done when: `TestHedges` and `TestSearchNudge` pass, the golden case "searches before judging a claim instead of saying it hasn't checked" passes, and live, a day of `cost` lines shows web searches for factual claims and any "hedged without searching" retry is followed by a search.

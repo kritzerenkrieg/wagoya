@@ -11,7 +11,7 @@ flowchart LR
     subgraph VPS["VPS · wagoya.service (systemd, C1)"]
         WM["whatsmeow client (A2)"]
         GATE["onMessage gates<br/>LID (B9) · whitelist · mute M2 · flood M1 · budget M3<br/>! commands branch off here (L12)"]
-        BUILD["router: build prompt<br/>handles P1..Pn · persona · fit 96k (J5, W2)"]
+        BUILD["router: build prompt<br/>handles P1..Pn · persona · fit CONTEXT_TOKENS (J5, W2)"]
         LLM["llm: tool loop, max 8 rounds"]
         PARSE["router: parse reply<br/>hidden tags · mentions (L3)"]
         PACE["ratelimit: 3 s pacer (B18)"]
@@ -242,7 +242,7 @@ A WhatsApp number backed by Claude that the user can DM and add to groups (A1).
 | Component | Code | Responsibility | Owns |
 |---|---|---|---|
 | Connection | `main.go` | Link (B10), connect, LID resolution (B9), group membership rules (B15), send replies | `data/session.db` |
-| Router | `internal/router` (`router.go` decisions and handles, `system.go` rules, `prompt.go` the user prompt, `parse.go` hidden tags, `fit.go` fitting, `guard.go` X/Z guards) | Pure logic: reply/store/deny decision (B1, B3, B4, B7), handles P1..Pn (D4), prompt building with tag neutralising (B9), system prompt with persona (B8, D1), hidden-tag parsing (B12, D2, D4), 96k fitting (W2) with a learned bytes-per-token ratio and per-line/request caps (B17, J5) | — |
+| Router | `internal/router` (`router.go` decisions and handles, `system.go` rules, `prompt.go` the user prompt, `parse.go` hidden tags, `fit.go` fitting, `guard.go` X/Z guards) | Pure logic: reply/store/deny decision (B1, B3, B4, B7), handles P1..Pn (D4), prompt building with tag neutralising (B9), system prompt with persona (B8, D1), hidden-tag parsing (B12, D2, D4), prompt fitting to `CONTEXT_TOKENS` (W2) with a learned bytes-per-token ratio and per-line/request caps (B17, J5) | — |
 | Store | `internal/store` | Last `HISTORY_LIMIT` (64) messages per chat plus up to one block (P6), older ones for 72 hours (L9); per-chat memories with FTS5 (B12, B16); persona with history (D1); global people profiles and facts (D3) | `data/bot.db` |
 | Rate limits | `internal/ratelimit` | Global 3 s message pacing with queue (B18); per-chat denial cooldown (B14) | in-memory |
 | LLM | `internal/llm` | One stateless request, text + optional image (B6, B8); refusals passed through (B13) | `data/claude-work/` (CLI cwd) |
@@ -364,7 +364,7 @@ Before a reply is sent, `router.Leaks` drops one that contains prompt markup (X1
 
 Everything up to the end of `<transcript>` is the same from one request to the next in a chat until a curator pass or a block eviction, so the provider can serve it from cache.
 
-`router.FitPromptWith` keeps the whole request under `min(CONTEXT_TOKENS, 96000)` (W2), trimming in J5's order: history, memories beyond the top 3, summary, other people, the last memories, then the request. It uses a bytes-per-token ratio learned from each reply's first-round prompt count (J5). A typical first round is ~12k tokens; with the tool rounds, a reply sends ~17.8k tokens in total and gets ~410 back (reasoning included, hidden with `exclude`).
+`router.FitPromptWith` keeps the whole request under `CONTEXT_TOKENS` (W2), trimming in J5's order: history, memories beyond the top 3, summary, other people, the last memories, then the request. It uses a bytes-per-token ratio learned from each reply's first-round prompt count (J5). A typical first round is ~12k tokens; with the tool rounds, a reply sends ~17.8k tokens in total and gets ~410 back (reasoning included, hidden with `exclude`).
 
 ### Tool loop (`internal/llm/openrouter.go`)
 

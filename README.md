@@ -73,7 +73,7 @@ wagoya remembers people, not just conversations.
 
 `DEFAULT_PROVIDER` picks one at startup; owners can switch with `!provider <name>` in chat until the next restart. Reasoning effort has no `.env` key: every provider starts at `medium`, and `!reasoning` changes it per provider and saves it.
 
-Each model call's input is capped at 96k tokens. Old transcript lines are trimmed first, then memories, then the request itself.
+Each model call's input is capped at `CONTEXT_TOKENS` (default 1,000,000). Old transcript lines are trimmed first, then memories, then the request itself.
 
 ## Quick start
 
@@ -103,7 +103,7 @@ All settings live in `.env`; see [`.env.example`](.env.example) for every key. T
 | `WHITELIST` | | Owner phone numbers, digits with country code, comma-separated (`6281234567890,628987654321`) |
 | `BOT_NAME` | `Claude` | Name used in prompts and mentions |
 | `HISTORY_LIMIT` | `64` | Recent messages per chat sent as context |
-| `CONTEXT_TOKENS` | `96000` | Input cap per request (never above 96k) |
+| `CONTEXT_TOKENS` | `1000000` | Input cap per model call (W2), at least 32000 |
 | `WEB_TOOLS` | `true` | Web search and page reading |
 | `WEBSEARCH_URL` | `http://127.0.0.1:3210` | open-webSearch daemon behind them; empty turns web off |
 | `API_TOOLS` | `true` | `http_request` (everyone) and MCP tools (owners) |

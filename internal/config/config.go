@@ -169,8 +169,11 @@ func Load() (*Config, error) {
 	if c.MemoryResults, err = getInt("MEMORY_RESULTS", 8); err != nil {
 		return nil, err
 	}
-	if c.ContextTokens, err = getInt("CONTEXT_TOKENS", 96000); err != nil {
+	if c.ContextTokens, err = getInt("CONTEXT_TOKENS", 1000000); err != nil {
 		return nil, err
+	}
+	if c.ContextTokens < 32000 { // W2: room for a prompt plus 16k of tool rounds
+		return nil, fmt.Errorf("CONTEXT_TOKENS must be at least 32000, got %d", c.ContextTokens)
 	}
 	switch v := strings.ToLower(get("WEB_TOOLS", "true")); v {
 	case "true", "1", "yes", "on":

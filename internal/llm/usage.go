@@ -22,13 +22,14 @@ func reportPromptTokens(ctx context.Context, n int) {
 // Stats is what one request cost (L4): filled in by clients that know, read
 // by the caller after Reply returns. Not safe for concurrent requests.
 type Stats struct {
-	Cost         float64 // USD as reported by the provider
-	Rounds       int     // model calls, including tool rounds
-	PromptTokens int     // summed over rounds
-	OutputTokens int
-	WebSearches  int      // server-side web search calls
-	CachedTokens int      // prompt tokens served from the provider's cache (P1)
-	Providers    []string // who served the rounds, in order (P1)
+	Cost           float64 // USD as reported by the provider
+	Rounds         int     // model calls, including tool rounds
+	PromptTokens   int     // summed over rounds
+	OutputTokens   int
+	ThinkingTokens int      // of OutputTokens, the hidden reasoning (OpenRouter reports it)
+	WebSearches    int      // server-side web search calls
+	CachedTokens   int      // prompt tokens served from the provider's cache (P1)
+	Providers      []string // who served the rounds, in order (P1)
 }
 
 type statsKey struct{}
