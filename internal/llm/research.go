@@ -33,9 +33,12 @@ func NewResearcher(key, model string) *Researcher {
 // Model is the model the Researcher calls.
 func (r *Researcher) Model() string { return r.c.model }
 
-// digestThinking is room in max_tokens for the model's reasoning, on top of
-// the digest itself.
+// digestThinking is spare room in max_tokens on top of the digest itself.
 const digestThinking = 2000
+
+// noThinking turns the digest model's reasoning off (W8): a digest only
+// copies facts, and with "low" effort one digest ran to 6,400 tokens and 75 s.
+var noThinking = map[string]any{"enabled": false}
 
 // Search engine settings for SearchDigest: Parallel's fast mode is the
 // cheapest search on OpenRouter ($0.001 a request); OpenRouter's own fetcher
@@ -68,7 +71,7 @@ func (r *Researcher) Digest(ctx context.Context, task, sources string, maxTokens
 			{Role: "user", Content: task + "\n\n<sources>\n" + sources + "\n</sources>"},
 		},
 		MaxTokens: maxTokens + digestThinking,
-		Reasoning: map[string]any{"effort": "low", "exclude": true},
+		Reasoning: noThinking,
 		Provider:  cheapestFirst,
 	}
 	return r.run(ctx, "digest", req)
@@ -102,7 +105,7 @@ Number the sources you use and end the digest with a "Sources:" list, one "[n] t
 		},
 		MaxToolCalls: calls,
 		MaxTokens:    maxTokens + digestThinking,
-		Reasoning:    map[string]any{"effort": "low", "exclude": true},
+		Reasoning:    noThinking,
 		Provider:     cheapestFirst,
 	}
 	return r.run(ctx, "search digest", req)
