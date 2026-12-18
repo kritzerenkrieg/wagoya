@@ -173,7 +173,7 @@ func main() {
 		if cfg.OpenRouterKey != "" && cfg.ResearchTokens > 0 {
 			res = llm.NewResearcher(cfg.OpenRouterKey, cfg.ResearchModel)
 		}
-		b.webTools = tools.NewWeb(tools.WebConfig{BaseURL: cfg.WebSearchURL, Researcher: res, Backend: cfg.WebBackend,
+		b.webTools = tools.NewWeb(tools.WebConfig{BaseURL: cfg.WebSearchURL, ReaderURL: cfg.PageReaderURL, Researcher: res, Backend: cfg.WebBackend,
 			RawTokens: cfg.ResearchRaw, DigestTokens: cfg.ResearchTokens})
 		b.web = b.webTools.Tools()
 		raw, digest := b.webTools.Limits()

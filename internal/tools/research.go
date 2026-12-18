@@ -52,6 +52,7 @@ type Researcher interface {
 // WebConfig sets up NewWeb.
 type WebConfig struct {
 	BaseURL      string     // the open-websearch daemon (W1)
+	ReaderURL    string     // fastCRW, which reads pages instead of the daemon (W10); "" = the daemon
 	Researcher   Researcher // nil: no OpenRouter key, so no digest and no "openrouter" backend
 	Backend      string     // WEB_BACKEND; unknown or unusable means builtin
 	RawTokens    int        // RESEARCH_RAW_TOKENS, clamped to MaxRawTokens
@@ -72,7 +73,7 @@ type Web struct {
 // NewWeb returns the web tools for cfg. A backend that can't run (its key is
 // missing) is logged and replaced by builtin.
 func NewWeb(cfg WebConfig) *Web {
-	w := &Web{daemon: &webClient{base: strings.TrimRight(cfg.BaseURL, "/"), http: &http.Client{
+	w := &Web{daemon: &webClient{base: strings.TrimRight(cfg.BaseURL, "/"), reader: strings.TrimRight(cfg.ReaderURL, "/"), http: &http.Client{
 		Timeout:   webTimeout,
 		Transport: &http.Transport{Proxy: nil}, // the daemon is local; no proxy
 	}}, res: cfg.Researcher, raw: ClampRawTokens(cfg.RawTokens), digest: min(max(cfg.DigestTokens, 0), MaxDigestTokens), now: cfg.Now}
@@ -221,13 +222,11 @@ func (w *Web) gather(ctx context.Context, res []webResult) string {
 // page is a result's readable text, at most maxBytes, or "" if it can't be
 // read. The daemon checks the URL and every redirect are public (W1).
 func (w *webClient) page(ctx context.Context, rawURL string, maxBytes int) string {
-	var data struct {
-		Content string `json:"content"`
-	}
-	if err := w.call(ctx, "/fetch-web", map[string]any{"url": rawURL, "maxChars": maxBytes, "renderMode": "request", "readability": true}, &data); err != nil {
+	p, err := w.fetch(ctx, rawURL, maxBytes)
+	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(data.Content)
+	return cutBytes(strings.TrimSpace(p.Content), maxBytes)
 }
 
 // cutBytes cuts s to at most n bytes, dropping a rune split by the cut.
