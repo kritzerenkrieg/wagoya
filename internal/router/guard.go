@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -80,9 +81,34 @@ func Polish(text string, recent []string) string {
 	return out
 }
 
+// partOfDay names the hour in words (D13), so the model doesn't have to work
+// it out from the clock time.
+func partOfDay(t time.Time) string {
+	switch h := t.Hour(); {
+	case h < 4:
+		return "the middle of the night"
+	case h < 6:
+		return "before dawn"
+	case h < 9:
+		return "early morning"
+	case h < 11:
+		return "mid-morning"
+	case h < 13:
+		return "around midday"
+	case h < 15:
+		return "early afternoon, no longer morning"
+	case h < 18:
+		return "late afternoon"
+	case h < 22:
+		return "evening"
+	default:
+		return "late evening"
+	}
+}
+
 // reminder is restated right before <request> (X4): the rules a long prompt
 // most often loses, plus the bot's own recent openers to avoid.
-func reminder(recent []string, ownPhoto bool) string {
+func reminder(recent []string, ownPhoto bool, now time.Time) string {
 	var b strings.Builder
 	b.WriteString("<reminder>\n")
 	b.WriteString("- Reply as yourself in the chat, in the persona's voice and the request's language. Only the words you say: no narration and nothing copied from this prompt's sections (a hidden tag your rules ask for, like the persona tag, is fine).\n")
@@ -109,6 +135,9 @@ func reminder(recent []string, ownPhoto bool) string {
 			fmt.Fprintf(&b, "%q", clean(r)+"…")
 		}
 		b.WriteString("\n")
+	}
+	if !now.IsZero() { // D13: last, since a bare clock time far above was ignored
+		fmt.Fprintf(&b, "- It is now %s, %s. Anything you say about the hour, in any language, fits that; a joke or stock phrase that names another time of day is wrong, whatever the summary or habits suggest.\n", now.Format("Monday 15:04"), partOfDay(now))
 	}
 	b.WriteString("</reminder>\n\n")
 	return b.String()
