@@ -12,6 +12,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -100,14 +102,38 @@ func (w *Web) Tools() []llm.Tool {
 }
 
 type webClient struct {
-	base string
-	http *http.Client
+	base   string // the open-websearch daemon
+	reader string // fastCRW (W10); "" = the daemon reads pages
+	http   *http.Client
 }
 
 // call posts body to the daemon and decodes its envelope's data into out.
 func (w *webClient) call(ctx context.Context, path string, body, out any) error {
+	var env struct {
+		Status string          `json:"status"`
+		Data   json.RawMessage `json:"data"`
+		Error  *struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := w.post(ctx, w.base+path, body, &env); err != nil {
+		return err
+	}
+	if env.Status != "ok" {
+		if env.Error != nil {
+			return fmt.Errorf("%s: %s", env.Error.Code, env.Error.Message)
+		}
+		return fmt.Errorf("web service: status %q", env.Status)
+	}
+	return json.Unmarshal(env.Data, out)
+}
+
+// post sends body as JSON to a local web service and decodes its answer,
+// at most 4 MB, into out.
+func (w *webClient) post(ctx context.Context, url string, body, out any) error {
 	b, _ := json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.base+path, bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(b))
 	if err != nil {
 		return err
 	}
@@ -117,24 +143,10 @@ func (w *webClient) call(ctx context.Context, path string, body, out any) error 
 		return fmt.Errorf("web service unreachable: %w", err)
 	}
 	defer resp.Body.Close()
-	var env struct {
-		Status string          `json:"status"`
-		Data   json.RawMessage `json:"data"`
-		Error  *struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&env); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out); err != nil {
 		return fmt.Errorf("web service: bad response (HTTP %d)", resp.StatusCode)
 	}
-	if env.Status != "ok" {
-		if env.Error != nil {
-			return fmt.Errorf("%s: %s", env.Error.Code, env.Error.Message)
-		}
-		return fmt.Errorf("web service: status %q (HTTP %d)", env.Status, resp.StatusCode)
-	}
-	return json.Unmarshal(env.Data, out)
+	return nil
 }
 
 type webResult struct {
@@ -200,14 +212,8 @@ func (w *webClient) read(ctx context.Context, rawURL string, offset int) string 
 	if want < 1000 {
 		want = 1000
 	}
-	var data struct {
-		FinalURL  string `json:"finalUrl"`
-		Title     string `json:"title"`
-		Truncated bool   `json:"truncated"`
-		Content   string `json:"content"`
-	}
-	// The daemon checks that the URL and every redirect are public addresses.
-	if err := w.call(ctx, "/fetch-web", map[string]any{"url": u.String(), "maxChars": want, "renderMode": "request", "readability": true}, &data); err != nil {
+	data, err := w.fetch(ctx, u.String(), want)
+	if err != nil {
 		return "read failed: " + err.Error()
 	}
 	runes := []rune(data.Content)
@@ -236,6 +242,89 @@ func (w *webClient) read(ctx context.Context, rawURL string, offset int) string 
 		b.WriteString("\n\n[page continues; not readable further]")
 	}
 	return b.String()
+}
+
+// webPage is one page as read by the daemon or by fastCRW.
+type webPage struct {
+	FinalURL  string `json:"finalUrl"`
+	Title     string `json:"title"`
+	Truncated bool   `json:"truncated"`
+	Content   string `json:"content"`
+}
+
+// fetch reads a page, at most maxChars characters, with fastCRW when it is
+// set up (W10), else with the daemon. Both refuse private addresses on every
+// redirect; fastCRW gets the bot's own check first as well.
+func (w *webClient) fetch(ctx context.Context, rawURL string, maxChars int) (webPage, error) {
+	var p webPage
+	if w.reader == "" {
+		err := w.call(ctx, "/fetch-web", map[string]any{"url": rawURL, "maxChars": maxChars, "renderMode": "request", "readability": true}, &p)
+		return p, err
+	}
+	if err := publicURL(ctx, rawURL); err != nil {
+		return p, err
+	}
+	var out struct {
+		Success bool   `json:"success"`
+		Error   string `json:"error"`
+		Data    struct {
+			Markdown string `json:"markdown"`
+			Metadata struct {
+				Title      string `json:"title"`
+				SourceURL  string `json:"sourceURL"`
+				URL        string `json:"url"`
+				StatusCode int    `json:"statusCode"`
+			} `json:"metadata"`
+		} `json:"data"`
+	}
+	// HTTP only: no browser runs on the server (W10).
+	body := map[string]any{"url": rawURL, "formats": []string{"markdown"}, "onlyMainContent": true, "renderJs": false, "deadlineMs": 20000}
+	if err := w.post(ctx, w.reader+"/v1/scrape", body, &out); err != nil {
+		return p, err
+	}
+	if !out.Success {
+		return p, fmt.Errorf("%s", plain(out.Error, 200))
+	}
+	if c := out.Data.Metadata.StatusCode; c >= 400 {
+		return p, fmt.Errorf("the page answered HTTP %d", c)
+	}
+	p.Title = out.Data.Metadata.Title
+	p.FinalURL = out.Data.Metadata.URL
+	if p.FinalURL == "" {
+		p.FinalURL = out.Data.Metadata.SourceURL
+	}
+	p.Content = out.Data.Markdown
+	if r := []rune(p.Content); len(r) > maxChars {
+		p.Content, p.Truncated = string(r[:maxChars]), true
+	}
+	return p, nil
+}
+
+// publicURL refuses a URL whose host is or resolves to a non-public address
+// (I2's check), so a chat link can't reach this server's own services.
+func publicURL(ctx context.Context, rawURL string) error {
+	u, err := url.Parse(rawURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return fmt.Errorf("need an absolute http(s) URL")
+	}
+	host := u.Hostname()
+	ips := []net.IP{net.ParseIP(host)}
+	if ips[0] == nil {
+		addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+		if err != nil {
+			return fmt.Errorf("can't resolve %s", host)
+		}
+		ips = ips[:0]
+		for _, a := range addrs {
+			ips = append(ips, a.IP)
+		}
+	}
+	for _, ip := range ips {
+		if ip == nil || !isPublic(ip) {
+			return fmt.Errorf("%s is not a public address", host)
+		}
+	}
+	return nil
 }
 
 // plain strips HTML tags and entities, folds whitespace and cuts to n runes.

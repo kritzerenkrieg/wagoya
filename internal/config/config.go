@@ -53,6 +53,7 @@ type Config struct {
 	SendInterval    time.Duration
 	WebTools        bool
 	WebSearchURL    string // W1: local open-websearch daemon; "" turns web off
+	PageReaderURL   string // W10: local fastCRW server that reads pages; "" = the daemon reads them
 	WebBackend      string // W8: "builtin" or "openrouter" at startup
 	ResearchModel   string // W8: OpenRouter model that digests search results
 	ResearchRaw     int    // W8: raw tokens gathered per search (tools clamps it)
@@ -179,6 +180,7 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("WEB_TOOLS must be true or false, got %q", v)
 	}
 	c.WebSearchURL = get("WEBSEARCH_URL", "http://127.0.0.1:3210")
+	c.PageReaderURL = get("PAGE_READER_URL", "")
 	switch c.WebBackend = strings.ToLower(get("WEB_BACKEND", "builtin")); c.WebBackend {
 	case "builtin", "openrouter":
 	default:
