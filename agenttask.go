@@ -109,16 +109,24 @@ func (b *bot) runAgent(r agentRequest, task string) {
 	if running, _ := b.agent.Busy(); running {
 		first = "⏳ Waiting for the previous task"
 	}
-	st := newAgentStatus(b, r.chat, b.send(ctx, r.chat, first, r.e))
+	st := newAgentStatus(b, r.chat, b.send(ctx, r.chat, first, r.e), first)
 	var steps atomic.Int32
 
-	before, uerr := b.openRouterUsage(ctx)
+	before, uerr := 0.0, errors.New("proxied")
+	if b.agent.Turn == nil { // R5: without the proxy, OpenRouter's key usage
+		before, uerr = b.openRouterUsage(ctx)
+	}
 	res, err := b.agent.RunWith(ctx, task, func(tool string, in map[string]any) {
-		steps.Add(1)
-		st.set(agent.Describe(tool, in, !r.group))
+		if line := agent.Describe(tool, in, !r.group); line != "" {
+			steps.Add(1)
+			st.set(line)
+		}
 	})
 	st.finish(agentFinal(err, res.Took, int(steps.Load()))) // R8: never deleted, so the chat isn't left with "deleted" notes
-	if uerr == nil {                                        // R5: OpenRouter's own count, not Claude Code's estimate
+	switch {
+	case b.agent.Turn != nil: // O3: the proxy's exact count
+		b.account("agent "+r.chatKey, res.Stats)
+	case uerr == nil:
 		if after, err := b.openRouterUsage(context.Background()); err == nil && after > before {
 			b.account("agent "+r.chatKey, llm.Stats{Cost: after - before, Rounds: res.Turns})
 		}
@@ -171,8 +179,9 @@ type agentStatus struct {
 	done  chan struct{}
 }
 
-func newAgentStatus(b *bot, chat types.JID, id string) *agentStatus {
-	s := &agentStatus{b: b, chat: chat, id: id, stop: make(chan struct{}), done: make(chan struct{})}
+// newAgentStatus follows the status message id, which already shows shown.
+func newAgentStatus(b *bot, chat types.JID, id, shown string) *agentStatus {
+	s := &agentStatus{b: b, chat: chat, id: id, shown: shown, stop: make(chan struct{}), done: make(chan struct{})}
 	go s.loop()
 	return s
 }

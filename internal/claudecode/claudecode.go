@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -100,9 +99,9 @@ func (c *Client) Reply(ctx context.Context, system, prompt string, img *llm.Imag
 	defer release()
 	defer func() { llm.AddStats(ctx, c.Turns.Stats(token)) }() // before release
 
-	settings, err := c.writeSettings(role, token)
+	settings, err := agent.WriteSettings(role.Dir, agent.TurnEnv(c.ProxyURL, c.Socket, c.Model, token))
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("claudecode: %w", err)
 	}
 	defer os.Remove(settings)
 
@@ -148,44 +147,6 @@ func toolFlags(guest bool) []string {
 		return []string{"--tools", "Bash,Read,Glob,Grep,TodoWrite"}
 	}
 	return []string{"--disallowedTools", "WebSearch", "WebFetch"}
-}
-
-// writeSettings puts the turn's environment in a file only the role's user
-// can read (O3): the proxy URL with the turn token, and the socket for
-// `wagoya mcp`. The token never goes on a command line.
-func (c *Client) writeSettings(role Role, token string) (string, error) {
-	env := map[string]string{
-		"ANTHROPIC_BASE_URL":                       c.ProxyURL,
-		"ANTHROPIC_AUTH_TOKEN":                     token,
-		"ANTHROPIC_API_KEY":                        "",
-		"WAGOYA_TURN":                              token,
-		"WAGOYA_SOCKET":                            c.Socket,
-		"DISABLE_TELEMETRY":                        "1",
-		"DISABLE_AUTOUPDATER":                      "1",
-		"DISABLE_ERROR_REPORTING":                  "1",
-		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
-	}
-	if c.Model != "" {
-		for _, k := range []string{"ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL",
-			"ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"} {
-			env[k] = c.Model
-		}
-	}
-	b, _ := json.Marshal(map[string]any{"env": env})
-	f, err := os.CreateTemp(role.Dir, "turn-*.json")
-	if err != nil {
-		return "", fmt.Errorf("claudecode: settings: %w", err)
-	}
-	defer f.Close()
-	if err := f.Chmod(0o640); err != nil { // the directory's group is the role's user (setgid)
-		os.Remove(f.Name())
-		return "", err
-	}
-	if _, err := f.Write(b); err != nil {
-		os.Remove(f.Name())
-		return "", err
-	}
-	return filepath.Abs(f.Name())
 }
 
 // mcpConfig is wagoya's own server plus the role's servers from customs.

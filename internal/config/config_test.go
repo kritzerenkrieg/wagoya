@@ -109,3 +109,24 @@ func TestContextTokens(t *testing.T) {
 		t.Fatalf("too small: %v", err)
 	}
 }
+
+// O1: claudecode is ready only with both launchers and the OpenRouter key.
+func TestClaudeCodeProvider(t *testing.T) {
+	clearProviders(t)
+	t.Setenv("OPENROUTER_API_KEY", "k")
+	t.Setenv("AGENT_COMMAND", "sudo -n -u a /run-a")
+	t.Setenv("GUEST_COMMAND", "")
+	t.Setenv("DEFAULT_PROVIDER", "claudecode")
+	if _, err := Load(); err == nil {
+		t.Fatal("claudecode without GUEST_COMMAND accepted")
+	}
+	t.Setenv("GUEST_COMMAND", "sudo -n -u g /run-g")
+	c, err := Load()
+	if err != nil || c.Provider != "claudecode" || c.Model != c.AgentModel || len(c.GuestCommand) != 5 || c.ProxyAddr != "127.0.0.1:3230" || c.ReplyMaxTurns != 30 || c.RunDir != "run" {
+		t.Fatalf("claudecode config: %+v %v", c, err)
+	}
+	t.Setenv("AGENT_COMMAND", "")
+	if _, err := Load(); err == nil {
+		t.Fatal("GUEST_COMMAND without AGENT_COMMAND accepted")
+	}
+}

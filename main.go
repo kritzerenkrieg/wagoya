@@ -30,7 +30,9 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/kritzerenkrieg/wagoya/internal/agent"
+	"github.com/kritzerenkrieg/wagoya/internal/claudecode"
 	"github.com/kritzerenkrieg/wagoya/internal/config"
+	"github.com/kritzerenkrieg/wagoya/internal/control"
 	"github.com/kritzerenkrieg/wagoya/internal/llm"
 	"github.com/kritzerenkrieg/wagoya/internal/memtools"
 	"github.com/kritzerenkrieg/wagoya/internal/ratelimit"
@@ -61,7 +63,11 @@ type bot struct {
 	// R1, R2: the owner's agent (nil when off) and OpenRouter's key-usage URL (R5).
 	agent       *agent.Runner
 	agentKeyURL string
-	chatMu      sync.Map // chat JID -> *sync.Mutex, one Claude call per chat at a time
+	// O1-O3, O8: set when the claudecode provider is ready.
+	turns    *control.Registry
+	outbox   map[bool]string // send_image's folder, by owner
+	taskTurn func() (agent.TaskTurn, error)
+	chatMu   sync.Map // chat JID -> *sync.Mutex, one Claude call per chat at a time
 
 	curMu     sync.Mutex             // one curator pass at a time
 	curIdleMu sync.Mutex             // guards curIdle
@@ -180,6 +186,15 @@ func main() {
 	b.quit, b.schedBusy = ctx, make(chan struct{}, 1)
 	b.cut, b.cutSends = context.WithCancel(context.Background())
 	b.loadEfforts(ctx)
+	if _, ok := cfg.Ready["claudecode"]; ok { // O1
+		if err := b.startClaudeCode(ctx); err != nil {
+			if cfg.Provider == "claudecode" {
+				log.Fatalf("claudecode: %v", err)
+			}
+			log.Printf("claudecode: off: %v", err)
+			delete(cfg.Ready, "claudecode")
+		}
+	}
 	b.models.Store(newModels(cfg, cfg.Provider, b.effortFor(cfg.Provider), true))
 	// W1: our own web tools, for everyone. Set up even when the default
 	// provider has no tool calls, since !provider can switch to one that does
@@ -202,7 +217,8 @@ func main() {
 	}
 	if len(cfg.AgentCommand) > 0 { // R2
 		b.agent = &agent.Runner{Command: cfg.AgentCommand, Model: cfg.AgentModel, MaxTurns: cfg.AgentMaxTurns,
-			Timeout: cfg.AgentTimeout, State: filepath.Join(cfg.DataDir, "agent_session"), Customs: agent.Customs{Dir: cfg.AgentCustoms}}
+			Timeout: cfg.AgentTimeout, State: filepath.Join(cfg.DataDir, "agent_session"), Customs: agent.Customs{Dir: cfg.AgentCustoms},
+			Turn: b.taskTurn} // O3: nil without the claudecode provider
 		b.agentKeyURL = "https://openrouter.ai/api/v1/key"
 		log.Printf("agent: owner tasks go to %s (model %s, %s, %d turns)", cfg.AgentCommand[0], cfg.AgentModel, cfg.AgentTimeout, cfg.AgentMaxTurns)
 	}
@@ -686,6 +702,16 @@ func (b *bot) onMessage(e *events.Message) {
 		toolset = append(toolset, *b.http)
 	}
 	toolset = append(toolset, b.ownerTools(line, agentRequest{chat: chat, chatKey: chatKey, e: e, words: d.Prompt, qName: qName, qText: qText, group: isGroup})...)
+	_, isTurn := client.(*claudecode.Client) // O1: this reply is a Claude Code turn
+	var progress *turnProgress
+	if isTurn {
+		if t, ok := b.sendImageTool(chat, e, line.Whitelisted); ok { // O8
+			toolset = append(toolset, t)
+		}
+		progress = b.newTurnProgress(chat, e, line.Whitelisted && !isGroup) // O7
+		// O4: the role is the requester's WhatsApp ID check, never a name.
+		ctx = claudecode.WithTurn(ctx, claudecode.Turn{Owner: line.Whitelisted, Progress: progress.step})
+	}
 	// J5: tool definitions count in the fixed part; the ratio is learned
 	// from what each text-only reply's first round really cost.
 	toolBytes := 0
@@ -704,6 +730,9 @@ func (b *bot) onMessage(e *events.Message) {
 	}
 	var st llm.Stats // L4: what this reply cost
 	reply, err := client.Reply(llm.WithStats(rctx, &st), system, full, image, toolset)
+	if progress != nil {
+		progress.finish(err)
+	}
 	b.account("reply "+chatKey, st)
 	_ = b.wa.SendChatPresence(ctx, chat, types.ChatPresencePaused, types.ChatPresenceMediaText)
 	if err != nil {
@@ -1685,6 +1714,12 @@ type models struct {
 }
 
 func newModels(cfg *config.Config, provider, effort string, announce bool) *models {
+	if provider == "claudecode" { // O1: replies are Claude Code turns; the curator stays on OpenRouter
+		if announce {
+			log.Printf("model via Claude Code turns, model %s; curator via OpenRouter", cfg.Ready["claudecode"].Model)
+		}
+		return &models{provider: provider, effort: effort, reply: ccReply, curator: newClient(cfg, "openrouter", effort, false, false)}
+	}
 	return &models{provider: provider, effort: effort,
 		reply:   newClient(cfg, provider, effort, cfg.WebTools, announce),
 		curator: newClient(cfg, provider, effort, false, false)}

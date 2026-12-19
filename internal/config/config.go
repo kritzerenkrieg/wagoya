@@ -13,7 +13,7 @@ import (
 )
 
 // Providers is every model provider, in the order !provider lists them (L13).
-var Providers = []string{"anthropic", "openrouter", "openai"}
+var Providers = []string{"claudecode", "anthropic", "openrouter", "openai"}
 
 // ProviderConf is one provider's model (L13). Its reasoning effort isn't
 // configured here: it is DefaultEffort until an owner sets it with
@@ -66,7 +66,15 @@ type Config struct {
 	AgentTimeout  time.Duration
 	AgentMaxTurns int
 	AgentCustoms  string // R9: the owner's customs/ folder
-	EmbedModel    string // J2 c: OpenRouter embedding model for hybrid search; "" means off
+	// O1-O5: the claudecode provider, ready when AgentCommand and
+	// GuestCommand are set: every reply is a Claude Code turn.
+	GuestCommand  []string // GUEST_COMMAND: the unprivileged launcher (O5)
+	RunDir        string   // AGENT_RUN_DIR: control socket, owner/ and guest/ turn files (O2)
+	AgentOutbox   string   // AGENT_OUTBOX: files the owner's turns may send (O8)
+	GuestOutbox   string   // GUEST_OUTBOX: the guest's own folder (O5, O8)
+	ProxyAddr     string   // CLAUDECODE_PROXY: the model proxy's address (O3)
+	ReplyMaxTurns int      // CLAUDECODE_MAX_TURNS: model rounds per reply turn
+	EmbedModel    string   // J2 c: OpenRouter embedding model for hybrid search; "" means off
 	DenyCooldown  time.Duration
 	DataDir       string
 }
@@ -219,8 +227,19 @@ func Load() (*Config, error) {
 	if c.AgentMaxTurns, err = getInt("AGENT_MAX_TURNS", 60); err != nil {
 		return nil, err
 	}
-	if len(c.AgentCommand) > 0 && c.OpenRouterKey == "" { // R5: the cost check reads OpenRouter's key usage
+	if len(c.AgentCommand) > 0 && c.OpenRouterKey == "" { // O3: the proxy forwards to OpenRouter
 		return nil, fmt.Errorf("AGENT_COMMAND needs OPENROUTER_API_KEY")
+	}
+	c.GuestCommand = strings.Fields(get("GUEST_COMMAND", ""))
+	if len(c.GuestCommand) > 0 && len(c.AgentCommand) == 0 {
+		return nil, fmt.Errorf("GUEST_COMMAND needs AGENT_COMMAND")
+	}
+	c.RunDir = get("AGENT_RUN_DIR", "run")
+	c.AgentOutbox = get("AGENT_OUTBOX", "")
+	c.GuestOutbox = get("GUEST_OUTBOX", "")
+	c.ProxyAddr = get("CLAUDECODE_PROXY", "127.0.0.1:3230")
+	if c.ReplyMaxTurns, err = getInt("CLAUDECODE_MAX_TURNS", 30); err != nil {
+		return nil, err
 	}
 	if c.MCPConfig == "" {
 		c.MCPConfig = filepath.Join(c.DataDir, "mcp.json")
@@ -240,8 +259,11 @@ func Load() (*Config, error) {
 	if c.OpenRouterKey != "" {
 		c.Ready["openrouter"] = ProviderConf{get("OPENROUTER_MODEL", "deepseek/deepseek-v4.1-flash-1017")}
 	}
-	c.AgentModel = get("AGENT_MODEL", c.Ready["openrouter"].Model) // R2
-	if c.LLMBaseURL != "" || c.LLMKey != "" {                      // G5: any OpenAI-compatible chat completions API
+	c.AgentModel = get("AGENT_MODEL", c.Ready["openrouter"].Model)                   // R2
+	if len(c.AgentCommand) > 0 && len(c.GuestCommand) > 0 && c.OpenRouterKey != "" { // O1
+		c.Ready["claudecode"] = ProviderConf{c.AgentModel}
+	}
+	if c.LLMBaseURL != "" || c.LLMKey != "" { // G5: any OpenAI-compatible chat completions API
 		m := get("LLM_MODEL", "")
 		if c.LLMBaseURL == "" || c.LLMKey == "" || m == "" {
 			return nil, fmt.Errorf("the openai provider needs LLM_BASE_URL, LLM_API_KEY and LLM_MODEL")
@@ -258,6 +280,8 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("DEFAULT_PROVIDER=openrouter needs OPENROUTER_API_KEY")
 	case c.Provider == "openai":
 		return nil, fmt.Errorf("DEFAULT_PROVIDER=openai needs LLM_BASE_URL, LLM_API_KEY and LLM_MODEL")
+	case c.Provider == "claudecode":
+		return nil, fmt.Errorf("DEFAULT_PROVIDER=claudecode needs AGENT_COMMAND, GUEST_COMMAND and OPENROUTER_API_KEY")
 	default:
 		return nil, fmt.Errorf("DEFAULT_PROVIDER must be %s, got %q", strings.Join(Providers, ", "), c.Provider)
 	}

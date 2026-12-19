@@ -15,6 +15,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/kritzerenkrieg/wagoya/internal/llm"
 )
 
 // System is appended to Claude Code's system prompt (R3).
@@ -34,6 +36,9 @@ type Runner struct {
 	Timeout  time.Duration // per task
 	State    string        // file with the session ID to resume
 	Customs  Customs       // the owner's mcps/, scripts/ and mds/ (R9)
+	// Turn, if set, starts each run's turn under wagoya's proxy (O3): the
+	// model key stays in the daemon and the cost is exact.
+	Turn func() (TaskTurn, error)
 
 	mu      sync.Mutex // one task at a time; the rest wait (R4)
 	waiting atomic.Int32
@@ -48,6 +53,7 @@ type Result struct {
 	Session string
 	Turns   int
 	Took    time.Duration
+	Stats   llm.Stats // O3: from the proxy, when Turn is set
 }
 
 // Busy reports whether a task is running and how many wait.
@@ -153,6 +159,17 @@ func (r *Runner) once(ctx context.Context, task, session string, progress Progre
 	if custom.MCP != "" {
 		args = append(args, "--mcp-config", custom.MCP)
 	}
+	var stats func() llm.Stats
+	if r.Turn != nil {
+		t, err := r.Turn()
+		if err != nil {
+			return Result{}, err
+		}
+		defer t.Release()
+		defer os.Remove(t.Settings)
+		args = append(args, "--settings", t.Settings)
+		stats = t.Stats
+	}
 	if r.Model != "" {
 		args = append(args, "--model", r.Model)
 	}
@@ -162,6 +179,9 @@ func (r *Runner) once(ctx context.Context, task, session string, progress Progre
 	// R6: nothing of wagoya's environment; the launcher sets the provider.
 	r2, ok, stderr, runErr := Exec(ctx, Spec{Command: r.Command[0], Args: args, Stdin: task, Progress: progress})
 	res := Result{Text: strings.TrimSpace(r2.Result), Session: r2.SessionID, Turns: r2.NumTurns}
+	if stats != nil {
+		res.Stats = stats()
+	}
 	switch {
 	case ok && r2.IsError:
 		if res.Text == "" {
@@ -206,7 +226,7 @@ func toolUses(line []byte) []toolUse {
 
 // Describe is the status line for a tool call (R8, after tegoya C6). In a
 // group (detail false) it never names a command, file or page.
-func Describe(name string, in map[string]any, detail bool) string {
+func Describe(name string, in map[string]any, detail bool) string { // "" means not shown (O7)
 	str := func(k string) string { v, _ := in[k].(string); return v }
 	file := func(verb string) string {
 		if p := str("file_path"); detail && p != "" {
@@ -236,6 +256,16 @@ func Describe(name string, in map[string]any, detail bool) string {
 		return "⏳ Working with a helper agent"
 	case name == "TodoWrite":
 		return "⏳ Planning"
+	case name == "mcp__wagoya__web_search":
+		return "⏳ Searching the web"
+	case name == "mcp__wagoya__read_page":
+		return "⏳ Reading a web page"
+	case name == "mcp__wagoya__send_image":
+		return "⏳ Sending an image"
+	case name == "mcp__wagoya__run_agent":
+		return "⏳ Starting a background task"
+	case strings.HasPrefix(name, "mcp__wagoya__"):
+		return "" // O7: memory and chat tools are not steps worth showing
 	case detail:
 		return "⏳ Using " + strings.TrimPrefix(name, "mcp__")
 	}
