@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseWhitelist(t *testing.T) {
@@ -82,5 +83,24 @@ func TestContextTokens(t *testing.T) {
 	t.Setenv("CONTEXT_TOKENS", "8000")
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "at least 32000") {
 		t.Fatalf("too small: %v", err)
+	}
+}
+
+// O13: the owner's tasks have no step or time limit unless .env sets one.
+func TestAgentLimits(t *testing.T) {
+	ready(t)
+	t.Setenv("AGENT_TIMEOUT", "")
+	t.Setenv("AGENT_MAX_TURNS", "")
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.AgentTimeout != 0 || c.AgentMaxTurns != 0 {
+		t.Errorf("defaults %v, %d", c.AgentTimeout, c.AgentMaxTurns)
+	}
+	t.Setenv("AGENT_TIMEOUT", "15m")
+	t.Setenv("AGENT_MAX_TURNS", "60")
+	if c, err = Load(); err != nil || c.AgentTimeout != 15*time.Minute || c.AgentMaxTurns != 60 {
+		t.Errorf("set: %v %v %d", err, c.AgentTimeout, c.AgentMaxTurns)
 	}
 }

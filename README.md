@@ -103,8 +103,8 @@ All settings live in `.env`; see [`.env.example`](.env.example) for every key. T
 | `MCP_CONFIG` | `data/mcp.json` | MCP servers file |
 | `AGENT_COMMAND` | (off) | Launcher for the owner's root agent (R2) |
 | `AGENT_MODEL` | the OpenRouter model | The agent's model (R2) |
-| `AGENT_TIMEOUT` | `15m` | Longest agent task (R4) |
-| `AGENT_MAX_TURNS` | `60` | Agent turns per task (R4) |
+| `AGENT_TIMEOUT` | none | Longest agent task, if set (R4, O13) |
+| `AGENT_MAX_TURNS` | none | Agent steps per task, if set (R4, O13) |
 | `AGENT_CUSTOMS` | `customs` | The agent's MCP servers, scripts and instructions (R9) |
 | `EMBED_MODEL` | `openai/text-embedding-3-small` | Embedding model for hybrid fact search, via OpenRouter (needs `OPENROUTER_API_KEY`); `off` for keywords only |
 | `SEND_INTERVAL` | `3s` | Global gap between outgoing messages |

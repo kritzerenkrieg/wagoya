@@ -32,8 +32,8 @@ var ErrStopped = errors.New("stopped by the owner")
 type Runner struct {
 	Command  []string      // the fixed launcher (R2), e.g. sudo -n -u wagoya-agent /usr/local/bin/wagoya-agent-run
 	Model    string        // passed as --model; "" leaves Claude Code's default
-	MaxTurns int           // --max-turns
-	Timeout  time.Duration // per task
+	MaxTurns int           // --max-turns; 0 for no limit (O13)
+	Timeout  time.Duration // per task; 0 for no limit (O13)
 	State    string        // file with the session ID to resume
 	Customs  Customs       // the owner's mcps/, scripts/ and mds/ (R9)
 	// Turn, if set, starts each run's turn under wagoya's proxy (O3): the
@@ -100,7 +100,10 @@ func (r *Runner) RunWith(ctx context.Context, task string, progress Progress) (R
 	r.waiting.Add(-1)
 	defer r.mu.Unlock()
 
-	tctx, cancel := context.WithTimeout(ctx, r.Timeout)
+	tctx, cancel := context.WithCancel(ctx)
+	if r.Timeout > 0 {
+		tctx, cancel = context.WithTimeout(ctx, r.Timeout)
+	}
 	defer cancel()
 	r.cmu.Lock()
 	r.cancel, r.stopped = cancel, false
@@ -154,7 +157,10 @@ func (r *Runner) once(ctx context.Context, task, session string, progress Progre
 	}
 	args := append([]string{}, r.Command[1:]...)
 	args = append(args, "-p", "--output-format", "stream-json", "--verbose",
-		"--dangerously-skip-permissions", "--max-turns", strconv.Itoa(r.MaxTurns))
+		"--dangerously-skip-permissions")
+	if r.MaxTurns > 0 {
+		args = append(args, "--max-turns", strconv.Itoa(r.MaxTurns))
+	}
 	var stats func() llm.Stats
 	dir := ""
 	if r.Turn != nil {

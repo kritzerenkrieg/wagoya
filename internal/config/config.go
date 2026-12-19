@@ -196,11 +196,14 @@ func Load() (*Config, error) {
 	}
 	c.AgentCommand = strings.Fields(get("AGENT_COMMAND", ""))
 	c.AgentCustoms = get("AGENT_CUSTOMS", "customs")
-	if c.AgentTimeout, err = getDuration("AGENT_TIMEOUT", 15*time.Minute); err != nil {
+	// O13: the owner's tasks have no limit unless these set one.
+	if c.AgentTimeout, err = getDuration("AGENT_TIMEOUT", 0); err != nil {
 		return nil, err
 	}
-	if c.AgentMaxTurns, err = getInt("AGENT_MAX_TURNS", 60); err != nil {
-		return nil, err
+	if get("AGENT_MAX_TURNS", "") != "" {
+		if c.AgentMaxTurns, err = getInt("AGENT_MAX_TURNS", 0); err != nil {
+			return nil, err
+		}
 	}
 	if len(c.AgentCommand) > 0 && c.OpenRouterKey == "" { // O3: the proxy forwards to OpenRouter
 		return nil, fmt.Errorf("AGENT_COMMAND needs OPENROUTER_API_KEY")

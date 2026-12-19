@@ -162,3 +162,15 @@ func TestDescribe(t *testing.T) {
 		t.Fatalf("detail: %q", d)
 	}
 }
+
+// O13: a runner with no limits passes no --max-turns and sets no deadline.
+func TestRunUnlimited(t *testing.T) {
+	r, dir := newRunner(t)
+	r.MaxTurns, r.Timeout = 0, 0
+	if _, err := r.Run(context.Background(), "uptime"); err != nil {
+		t.Fatal(err)
+	}
+	if a := lastArgs(t, dir); strings.Contains(a, "--max-turns") {
+		t.Fatalf("unlimited run has a step limit: %q", a)
+	}
+}

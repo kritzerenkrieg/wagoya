@@ -112,7 +112,11 @@ func (b *bot) startClaudeCode(ctx context.Context) error {
 	// O3: the owner's background tasks go through the proxy too, so their
 	// cost is exact and the key stays here.
 	b.taskTurn = func() (agent.TaskTurn, error) {
-		tok, release := reg.Register(nil, cfg.AgentTimeout+time.Minute)
+		ttl := cfg.AgentTimeout + time.Minute
+		if cfg.AgentTimeout == 0 { // O13: no limit; released when the task ends
+			ttl = 7 * 24 * time.Hour
+		}
+		tok, release := reg.Register(nil, ttl)
 		s, err := agent.WriteSettings(filepath.Join(run, "owner"), agent.TurnEnv(proxyURL, sock, cfg.AgentModel, tok))
 		if err != nil {
 			release()

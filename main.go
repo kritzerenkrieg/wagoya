@@ -211,7 +211,11 @@ func main() {
 			Timeout: cfg.AgentTimeout, State: filepath.Join(cfg.DataDir, "agent_session"), Customs: agent.Customs{Dir: cfg.AgentCustoms},
 			Turn: b.taskTurn} // O3: nil without the claudecode provider
 		b.agentKeyURL = "https://openrouter.ai/api/v1/key"
-		log.Printf("agent: owner tasks go to %s (model %s, %s, %d turns)", cfg.AgentCommand[0], cfg.AgentModel, cfg.AgentTimeout, cfg.AgentMaxTurns)
+		limit := "no step or time limit"
+		if cfg.AgentTimeout > 0 || cfg.AgentMaxTurns > 0 {
+			limit = fmt.Sprintf("limits %s, %d steps (0 = none)", cfg.AgentTimeout, cfg.AgentMaxTurns)
+		}
+		log.Printf("agent: owner tasks go to %s (model %s, %s)", cfg.AgentCommand[0], cfg.AgentModel, limit)
 	}
 	if cfg.APITools {
 		hc := tools.NewHTTPClient()
