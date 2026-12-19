@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/kritzerenkrieg/wagoya/internal/agent"
+	"github.com/kritzerenkrieg/wagoya/internal/claudecode"
 )
 
 // O8: send_image sends only real images that really lie in the outbox.
@@ -57,5 +60,16 @@ func TestTurnSteps(t *testing.T) {
 	}
 	if !heavyTool("Bash") || !heavyTool("Edit") || heavyTool("Read") || heavyTool("mcp__wagoya__web_search") {
 		t.Error("heavyTool")
+	}
+}
+
+// O13: a turn out of steps says so; other failures don't blame Claude.
+func TestTurnFailure(t *testing.T) {
+	limit := fmt.Errorf("%w (30 steps)", claudecode.ErrMaxTurns)
+	if !strings.Contains(turnFailure(limit), "step limit") {
+		t.Error("step limit message")
+	}
+	if m := turnFailure(errors.New("boom")); strings.Contains(m, "Claude") || strings.Contains(m, "step") {
+		t.Errorf("other failure: %q", m)
 	}
 }

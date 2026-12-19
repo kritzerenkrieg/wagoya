@@ -11,9 +11,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kritzerenkrieg/wagoya/internal/agent"
@@ -27,7 +30,13 @@ type Role struct {
 	Command []string // the launcher, e.g. sudo -n -u wagoya-guest /usr/local/bin/wagoya-guest-run
 	Dir     string   // turn settings files, readable by this role's user only
 	Outbox  string   // where the turn saves files for send_image (O8)
+	// O13: the role's own limits; zero uses the client's.
+	MaxTurns int
+	Timeout  time.Duration
 }
+
+// ErrMaxTurns is a turn that used all its model rounds before answering (O13).
+var ErrMaxTurns = errors.New("hit the step limit")
 
 // Client runs reply turns.
 type Client struct {
@@ -92,10 +101,43 @@ func (c *Client) Reply(ctx context.Context, system, prompt string, img *llm.Imag
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
-	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
+	maxTurns, timeout := c.MaxTurns, c.Timeout
+	if role.MaxTurns > 0 {
+		maxTurns = role.MaxTurns
+	}
+	if role.Timeout > 0 {
+		timeout = role.Timeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	// O13: which tools the turn used, for the log.
+	used := map[string]int{}
+	var usedMu sync.Mutex
+	progress := func(name string, in map[string]any) {
+		usedMu.Lock()
+		used[name]++
+		usedMu.Unlock()
+		if t.Progress != nil {
+			t.Progress(name, in)
+		}
+	}
+	start := time.Now()
+	defer func() {
+		usedMu.Lock()
+		defer usedMu.Unlock()
+		var parts []string
+		for k, v := range used {
+			parts = append(parts, fmt.Sprintf("%s×%d", strings.TrimPrefix(k, "mcp__"), v))
+		}
+		sort.Strings(parts)
+		who := "guest"
+		if !role.Guest {
+			who = "owner"
+		}
+		log.Printf("turn (%s): %s, tools %s", who, time.Since(start).Round(time.Second), strings.Join(parts, " "))
+	}()
 
-	token, release := c.Turns.Register(tools, c.Timeout+time.Minute)
+	token, release := c.Turns.Register(tools, timeout+time.Minute)
 	defer release()
 	defer func() { llm.AddStats(ctx, c.Turns.Stats(token)) }() // before release
 
@@ -123,7 +165,7 @@ func (c *Client) Reply(ctx context.Context, system, prompt string, img *llm.Imag
 	args := append([]string{}, role.Command[1:]...)
 	args = append(args, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--dangerously-skip-permissions", "--no-session-persistence",
-		"--max-turns", strconv.Itoa(c.MaxTurns),
+		"--max-turns", strconv.Itoa(maxTurns),
 		"--settings", settings,
 		"--strict-mcp-config", "--mcp-config", mcpFile, // O12: files, not arguments
 		"--append-system-prompt-file", sysFile)
@@ -132,9 +174,11 @@ func (c *Client) Reply(ctx context.Context, system, prompt string, img *llm.Imag
 	}
 	args = append(args, toolFlags(role.Guest)...)
 
-	res, ok, stderr, runErr := agent.Exec(ctx, agent.Spec{Command: role.Command[0], Args: args, Stdin: userMessage(prompt, img), Progress: t.Progress})
+	res, ok, stderr, runErr := agent.Exec(ctx, agent.Spec{Command: role.Command[0], Args: args, Stdin: userMessage(prompt, img), Progress: progress})
 	text := strings.TrimSpace(res.Result)
 	switch {
+	case ok && res.Subtype == "error_max_turns":
+		return "", fmt.Errorf("%w (%d steps)", ErrMaxTurns, maxTurns)
 	case ok && res.IsError:
 		if text == "" {
 			text = res.Subtype

@@ -491,7 +491,7 @@ func (b *bot) quoted(ctx context.Context, m *waE2E.Message) (name, text string, 
 }
 
 func (b *bot) onMessage(e *events.Message) {
-	ctx, cancel := context.WithTimeout(context.Background(), replyTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), b.messageTimeout())
 	defer cancel()
 
 	chat := e.Info.Chat
@@ -706,17 +706,10 @@ func (b *bot) onMessage(e *events.Message) {
 	}
 	toolset := append(append(turn.Tools(), turn.ScheduleTools()...), turn.BacklogTools()...) // U1
 	var webCalls atomic.Int32                                                                // W5, W6: web tool calls this reply made
-	var noticed atomic.Bool                                                                  // W9: "Searching..." sent
 	for _, t := range b.web {
-		run, name := t.Run, t.Name
+		run := t.Run
 		t.Run = func(ctx context.Context, in json.RawMessage) string {
-			webCalls.Add(1)
-			if name == "web_search" && b.deepSearch() && noticed.CompareAndSwap(false, true) {
-				go func() { // W9: a deep search takes a while; say so, quoting the request
-					b.send(ctx, chat, router.SearchingText, e)
-					_ = b.wa.SendChatPresence(ctx, chat, types.ChatPresenceComposing, types.ChatPresenceMediaText)
-				}()
-			}
+			webCalls.Add(1) // W9's "Searching..." is gone: the turn's status message shows progress (O13)
 			return run(ctx, in)
 		}
 		toolset = append(toolset, t) // W1
@@ -757,14 +750,17 @@ func (b *bot) onMessage(e *events.Message) {
 	}
 	var st llm.Stats // L4: what this reply cost
 	reply, err := client.Reply(llm.WithStats(rctx, &st), system, full, image, toolset)
+	shown := false
 	if progress != nil {
-		progress.finish(err)
+		shown = progress.finish(err)
 	}
 	b.account("reply "+chatKey, st)
 	_ = b.wa.SendChatPresence(ctx, chat, types.ChatPresencePaused, types.ChatPresenceMediaText)
 	if err != nil {
-		log.Printf("claude: %v", err)
-		b.send(ctx, chat, "Sorry, I couldn't reach Claude right now.", e)
+		log.Printf("reply %s: %v", chatKey, err)
+		if !shown { // O13: a status message already says it failed
+			b.send(ctx, chat, turnFailure(err), e)
+		}
 		return
 	}
 	raw := reply // X1: the leak check reads the draft with its tags
@@ -1803,14 +1799,13 @@ func (b *bot) curatorLLM() llm.Client { return b.models.curator }
 // deep searches (W8) and the W5/W6 retry included (W9).
 const replyTimeout = 6 * time.Minute
 
-// deepSearch reports whether web_search runs deep (W8), so it is slow
-// enough for the W9 notice.
-func (b *bot) deepSearch() bool {
-	if b.webTools == nil {
-		return false
+// messageTimeout is how long one message may take: the owner's turns can
+// run for AGENT_TIMEOUT (O13); a guest's turn has its own, shorter limit.
+func (b *bot) messageTimeout() time.Duration {
+	if t := b.cfg.AgentTimeout + time.Minute; t > replyTimeout {
+		return t
 	}
-	_, digest := b.webTools.Limits()
-	return digest > 0
+	return replyTimeout
 }
 
 // webCommand runs !web (W8): with a backend's name it switches web_search to

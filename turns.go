@@ -98,7 +98,9 @@ func (b *bot) startClaudeCode(ctx context.Context) error {
 	b.turns = reg
 	b.outbox = map[bool]string{true: cfg.AgentOutbox, false: cfg.GuestOutbox}
 	ccReply = &claudecode.Client{
-		Owner:    claudecode.Role{Command: cfg.AgentCommand, Dir: filepath.Join(run, "owner"), Outbox: cfg.AgentOutbox},
+		// O13: the owner's turns get the agent's budget; a guest's, the reply's.
+		Owner: claudecode.Role{Command: cfg.AgentCommand, Dir: filepath.Join(run, "owner"), Outbox: cfg.AgentOutbox,
+			MaxTurns: cfg.AgentMaxTurns, Timeout: cfg.AgentTimeout},
 		Guest:    claudecode.Role{Guest: true, Command: cfg.GuestCommand, Dir: filepath.Join(run, "guest"), Outbox: cfg.GuestOutbox},
 		Model:    cfg.AgentModel,
 		MaxTurns: cfg.ReplyMaxTurns,
@@ -192,15 +194,31 @@ func heavyTool(name string) bool {
 }
 
 // finish gives an opened status its last edit (R8); a quick turn had none.
-func (p *turnProgress) finish(err error) {
+// shown reports whether there was a status, which then carries any failure
+// (O13), so no second message is needed.
+func (p *turnProgress) finish(err error) (shown bool) {
 	p.timer.Stop()
 	p.mu.Lock()
 	p.ended = true
 	st, steps := p.st, p.steps
 	p.mu.Unlock()
-	if st != nil {
-		st.finish(agentFinal(err, time.Since(p.start), steps))
+	if st == nil {
+		return false
 	}
+	final := agentFinal(err, time.Since(p.start), steps)
+	if errors.Is(err, claudecode.ErrMaxTurns) {
+		final = fmt.Sprintf("⚠️ Stopped at the step limit after %s, %d steps", time.Since(p.start).Round(time.Second), steps)
+	}
+	st.finish(final)
+	return true
+}
+
+// turnFailure is the message for a failed turn that had no status (O13).
+func turnFailure(err error) string {
+	if errors.Is(err, claudecode.ErrMaxTurns) {
+		return "I hit my step limit before finishing. Ask again with a narrower request, or say \"continue\"."
+	}
+	return "Sorry, that didn't work. Try again in a bit."
 }
 
 // maxImageBytes is the largest image send_image sends.

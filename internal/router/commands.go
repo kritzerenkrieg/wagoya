@@ -127,10 +127,6 @@ func WebText(active string, list []WebBackendInfo, raw, digest int, note string)
 	return b.String()
 }
 
-// SearchingText is sent, quoting the request, when a reply starts its first
-// deep web search (W9); the answer follows as its own message.
-const SearchingText = "Searching..."
-
 // ParseUTCOffset reads a !time offset (L15): "+7", "-3", "7", "+5:30",
 // "+0545", "UTC+7" or "0". It returns seconds east of UTC, within the
 // zones in use (-12 to +14, minutes 0, 30 or 45).

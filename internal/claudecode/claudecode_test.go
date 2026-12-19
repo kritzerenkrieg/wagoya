@@ -3,6 +3,7 @@ package claudecode
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -139,5 +140,29 @@ func TestOwnerTurn(t *testing.T) {
 	}
 	if !strings.Contains(read(t, filepath.Join(dir, "files")), "# This turn: a guest") {
 		t.Fatal("an unmarked turn ran as the owner")
+	}
+}
+
+// O13: the owner's turns get their own step budget, and a turn that runs
+// out of steps is ErrMaxTurns, not a generic failure.
+func TestMaxTurns(t *testing.T) {
+	c, dir := setup(t)
+	c.Owner.MaxTurns = 60
+	bin := filepath.Join(dir, "launch")
+	limit := strings.Replace(fake, `"subtype":"success","is_error":false,"result":"hello there"`, `"subtype":"error_max_turns","is_error":true`, 1)
+	if err := os.WriteFile(bin, []byte(limit), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx := WithTurn(context.Background(), Turn{Owner: true})
+	_, err := c.Reply(ctx, "SYSTEM", "hi", nil, nil)
+	if !errors.Is(err, ErrMaxTurns) || !strings.Contains(err.Error(), "60 steps") {
+		t.Fatalf("owner err = %v", err)
+	}
+	if args := read(t, filepath.Join(dir, "args")); !strings.Contains(args, "--max-turns\n60\n") {
+		t.Errorf("owner max turns:\n%s", args)
+	}
+	_, err = c.Reply(context.Background(), "SYSTEM", "hi", nil, nil)
+	if !errors.Is(err, ErrMaxTurns) || !strings.Contains(read(t, filepath.Join(dir, "args")), "--max-turns\n9\n") {
+		t.Errorf("guest err = %v", err)
 	}
 }
