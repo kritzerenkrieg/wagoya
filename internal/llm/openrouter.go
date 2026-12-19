@@ -115,6 +115,12 @@ var cheapestFirst = map[string]any{"sort": "price", "quantizations": precisionFl
 
 var precisionFloor = []string{"fp8", "bf16", "fp16", "fp32"}
 
+// CheapestFirst is a fresh copy of P3/P7's provider preferences, for
+// requests wagoya forwards for Claude Code (O3).
+func CheapestFirst() map[string]any {
+	return map[string]any{"sort": "price", "quantizations": slices.Clone(precisionFloor)}
+}
+
 type orResponse struct {
 	Choices []struct {
 		FinishReason string `json:"finish_reason"`

@@ -28,6 +28,8 @@ type turn struct {
 	tools   map[string]llm.Tool
 	order   []string
 	expires time.Time
+	mu      sync.Mutex
+	stats   llm.Stats // O3: what the turn's model calls cost, from the proxy
 }
 
 // Registry holds the tools of the turns in flight.
@@ -87,6 +89,29 @@ func (r *Registry) get(token string) (*turn, error) {
 func (r *Registry) Valid(token string) bool {
 	_, err := r.get(token)
 	return err == nil
+}
+
+// Meter adds to a turn's usage (O3); false for an unknown token.
+func (r *Registry) Meter(token string, fn func(*llm.Stats)) bool {
+	t, err := r.get(token)
+	if err != nil {
+		return false
+	}
+	t.mu.Lock()
+	fn(&t.stats)
+	t.mu.Unlock()
+	return true
+}
+
+// Stats is a turn's usage so far; zero for an unknown token.
+func (r *Registry) Stats(token string) llm.Stats {
+	t, err := r.get(token)
+	if err != nil {
+		return llm.Stats{}
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.stats
 }
 
 // ToolInfo is one tool as `wagoya mcp` offers it.
