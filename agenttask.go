@@ -37,6 +37,7 @@ type agentRequest struct {
 	qName   string
 	qText   string
 	group   bool
+	started *atomic.Bool // R8: set when this reply started a task; its own text is then not sent
 }
 
 // agentTask is the task text for Claude Code (R3).
@@ -94,6 +95,9 @@ func (b *bot) agentTool(r agentRequest) llm.Tool {
 			}
 			if b.overBudget(ctx) { // M3, R5
 				return "Refused: today's budget is used up. Tell the owner the agent can't run until tomorrow."
+			}
+			if r.started != nil {
+				r.started.Store(true)
 			}
 			go b.runAgent(r, agentTask(r, strings.TrimSpace(a.Brief)))
 			return "Started. The agent's answer will be sent to the chat when it is done."

@@ -701,7 +701,8 @@ func (b *bot) onMessage(e *events.Message) {
 	case b.http != nil:
 		toolset = append(toolset, *b.http)
 	}
-	toolset = append(toolset, b.ownerTools(line, agentRequest{chat: chat, chatKey: chatKey, e: e, words: d.Prompt, qName: qName, qText: qText, group: isGroup})...)
+	var agentStarted atomic.Bool // R8: the task's status message is the acknowledgement
+	toolset = append(toolset, b.ownerTools(line, agentRequest{chat: chat, chatKey: chatKey, e: e, words: d.Prompt, qName: qName, qText: qText, group: isGroup, started: &agentStarted})...)
 	_, isTurn := client.(*claudecode.Client) // O1: this reply is a Claude Code turn
 	var progress *turnProgress
 	if isTurn {
@@ -765,6 +766,10 @@ func (b *bot) onMessage(e *events.Message) {
 		return
 	}
 	b.applyTags(ctx, chatKey, line, handles, parsed, !client.SupportsTools())
+	if agentStarted.Load() { // R8: two messages, the status and the answer; no "on it" line between them
+		log.Printf("reply %s: not sent, an agent task was started (%d characters)", chatKey, len(parsed.Text))
+		return
+	}
 	reply = router.Polish(parsed.Text, router.Openers(history, router.RecentOpeners)) // X2
 	// M7: nothing to say is a reaction on the request, never silence.
 	if em, ok := router.ReactionOnly(reply); ok || reply == "" {

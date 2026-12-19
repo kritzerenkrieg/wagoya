@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -72,9 +73,10 @@ func TestAgentToolBudget(t *testing.T) {
 	defer db.Close()
 	db.AddSpend(context.Background(), today(), dailyBudget)
 	b := &bot{db: db, agent: &agent.Runner{}}
-	out := b.agentTool(agentRequest{}).Run(context.Background(), json.RawMessage(`{}`))
-	if !strings.HasPrefix(out, "Refused") {
-		t.Fatalf("over budget: %q", out)
+	var started atomic.Bool
+	out := b.agentTool(agentRequest{started: &started}).Run(context.Background(), json.RawMessage(`{}`))
+	if !strings.HasPrefix(out, "Refused") || started.Load() {
+		t.Fatalf("over budget: %q, started %v", out, started.Load()) // R8: a refusal keeps the reply's own text
 	}
 	if running, _ := b.agent.Busy(); running {
 		t.Fatal("started over budget")
