@@ -247,7 +247,7 @@ A WhatsApp number backed by Claude that the user can DM and add to groups (A1).
 | Rate limits | `internal/ratelimit` | Global 3 s message pacing with queue (B18); per-chat denial cooldown (B14) | in-memory |
 | LLM | `internal/llm` | One stateless request, text + optional image (B6, B8); refusals passed through (B13) | `data/claude-work/` (CLI cwd) |
 | Config | `internal/config` | `.env` loading and validation | — |
-| Owner's agent | `internal/agent`, `agenttask.go` | Runs an owner task on a headless Claude Code through the `AGENT_COMMAND` launcher, one at a time, resuming the last conversation; streams tool calls into a status message; counts the cost from OpenRouter's key usage (R1–R8) | `data/agent_session` |
+| Owner's agent | `internal/agent`, `agenttask.go` | Runs an owner task on a headless Claude Code through the `AGENT_COMMAND` launcher, one at a time, resuming the last conversation; streams tool calls into a status message; counts the cost from OpenRouter's key usage (R1–R8); loads the owner's `customs/` (MCP servers, scripts, instructions) for every task (R9) | `data/agent_session`, `customs/` |
 
 Each triggered request runs in its own goroutine, serialised per chat.
 

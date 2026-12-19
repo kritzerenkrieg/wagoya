@@ -14,3 +14,7 @@ data/
 
 # Local deploy script, names the host (untracked)
 /deploy/deploy.sh
+
+# The agent's per-install customizations (R9): only the layout is tracked
+/customs/*/*
+!/customs/*/.gitkeep

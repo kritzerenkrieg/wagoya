@@ -191,7 +191,7 @@ func main() {
 	}
 	if len(cfg.AgentCommand) > 0 { // R2
 		b.agent = &agent.Runner{Command: cfg.AgentCommand, Model: cfg.AgentModel, MaxTurns: cfg.AgentMaxTurns,
-			Timeout: cfg.AgentTimeout, State: filepath.Join(cfg.DataDir, "agent_session")}
+			Timeout: cfg.AgentTimeout, State: filepath.Join(cfg.DataDir, "agent_session"), Customs: agent.Customs{Dir: cfg.AgentCustoms}}
 		b.agentKeyURL = "https://openrouter.ai/api/v1/key"
 		log.Printf("agent: owner tasks go to %s (model %s, %s, %d turns)", cfg.AgentCommand[0], cfg.AgentModel, cfg.AgentTimeout, cfg.AgentMaxTurns)
 	}

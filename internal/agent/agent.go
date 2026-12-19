@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,6 +40,7 @@ type Runner struct {
 	MaxTurns int           // --max-turns
 	Timeout  time.Duration // per task
 	State    string        // file with the session ID to resume
+	Customs  Customs       // the owner's mcps/, scripts/ and mds/ (R9)
 
 	mu      sync.Mutex // one task at a time; the rest wait (R4)
 	waiting atomic.Int32
@@ -143,10 +145,21 @@ func (r *Runner) once(ctx context.Context, task, session string, progress Progre
 	if len(r.Command) == 0 {
 		return Result{}, errors.New("no agent command set")
 	}
+	custom := r.Customs.Load() // R9: read again for every task
+	for _, w := range custom.Warnings {
+		log.Printf("agent customs: %s", w)
+	}
+	system := System
+	if custom.Prompt != "" {
+		system += "\n\n" + custom.Prompt
+	}
 	args := append([]string{}, r.Command[1:]...)
 	args = append(args, "-p", "--output-format", "stream-json", "--verbose",
 		"--dangerously-skip-permissions", "--max-turns", strconv.Itoa(r.MaxTurns),
-		"--append-system-prompt", System)
+		"--append-system-prompt", system)
+	if custom.MCP != "" {
+		args = append(args, "--mcp-config", custom.MCP)
+	}
 	if r.Model != "" {
 		args = append(args, "--model", r.Model)
 	}

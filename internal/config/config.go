@@ -65,6 +65,7 @@ type Config struct {
 	AgentModel    string
 	AgentTimeout  time.Duration
 	AgentMaxTurns int
+	AgentCustoms  string // R9: the owner's customs/ folder
 	EmbedModel    string // J2 c: OpenRouter embedding model for hybrid search; "" means off
 	DenyCooldown  time.Duration
 	DataDir       string
@@ -211,6 +212,7 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("API_TOOLS must be true or false, got %q", v)
 	}
 	c.AgentCommand = strings.Fields(get("AGENT_COMMAND", ""))
+	c.AgentCustoms = get("AGENT_CUSTOMS", "customs")
 	if c.AgentTimeout, err = getDuration("AGENT_TIMEOUT", 15*time.Minute); err != nil {
 		return nil, err
 	}
