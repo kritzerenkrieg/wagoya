@@ -72,8 +72,10 @@ type bot struct {
 	denyCool *ratelimit.Cooldown // one denial per chat per DENY_COOLDOWN (B14)
 	flood    *ratelimit.Flood    // M1: messages per person per minute
 
-	imgMu     sync.Mutex
-	recentImg map[string]recentImage // F5: last photo per group chat, memory only
+	imgMu      sync.Mutex
+	recentImg  map[string]recentImage // F5: last photo per group chat, memory only
+	recentFile map[string]recentFile  // O11: last file per chat, memory only
+	files      map[bool]string        // O11: where a turn's files go, by owner
 
 	budgetMu    sync.Mutex
 	budgetNoted map[string]string // M3: chat -> day its over-budget notice went out
@@ -173,7 +175,7 @@ func main() {
 	}
 	b := &bot{cfg: cfg, db: db, curIdle: map[string]*time.Timer{}, wlLID: map[string]bool{},
 		pacer: ratelimit.NewPacer(cfg.SendInterval), denyCool: ratelimit.NewCooldown(cfg.DenyCooldown),
-		flood: ratelimit.NewFlood(floodLimit, floodWindow), budgetNoted: map[string]string{}, recentImg: map[string]recentImage{}}
+		flood: ratelimit.NewFlood(floodLimit, floodWindow), budgetNoted: map[string]string{}, recentImg: map[string]recentImage{}, recentFile: map[string]recentFile{}}
 	for _, k := range cfg.IgnoredKeys { // O10
 		log.Printf("%s in .env is ignored: v2 replies are Claude Code turns on OpenRouter, the curator runs at effort %s", k, config.CuratorEffort)
 	}
@@ -407,6 +409,10 @@ func messageText(m *waE2E.Message) (text string, img *waE2E.ImageMessage) {
 		return m.GetExtendedTextMessage().GetText(), nil
 	case m.GetImageMessage() != nil:
 		return m.GetImageMessage().GetCaption(), m.GetImageMessage()
+	case m.GetDocumentMessage() != nil: // O11
+		return m.GetDocumentMessage().GetCaption(), nil
+	case m.GetDocumentWithCaptionMessage() != nil:
+		return messageText(m.GetDocumentWithCaptionMessage().GetMessage())
 	case m.GetEphemeralMessage() != nil:
 		return messageText(m.GetEphemeralMessage().GetMessage())
 	case m.GetViewOnceMessage() != nil:
@@ -424,6 +430,10 @@ func contextInfo(m *waE2E.Message) *waE2E.ContextInfo {
 		return m.GetExtendedTextMessage().GetContextInfo()
 	case m.GetImageMessage() != nil:
 		return m.GetImageMessage().GetContextInfo()
+	case m.GetDocumentMessage() != nil: // O11
+		return m.GetDocumentMessage().GetContextInfo()
+	case m.GetDocumentWithCaptionMessage() != nil:
+		return contextInfo(m.GetDocumentWithCaptionMessage().GetMessage())
 	case m.GetEphemeralMessage() != nil:
 		return contextInfo(m.GetEphemeralMessage().GetMessage())
 	case m.GetViewOnceMessage() != nil:
@@ -466,6 +476,9 @@ func (b *bot) quoted(ctx context.Context, m *waE2E.Message) (name, text string, 
 	if img != nil {
 		text = strings.TrimSpace("[image] " + text)
 	}
+	if doc := documentOf(ci.GetQuotedMessage()); doc != nil { // O11
+		text = strings.TrimSpace(fileLabel(doc) + " " + text)
+	}
 	if j, err := types.ParseJID(ci.GetParticipant()); err == nil && !j.IsEmpty() {
 		if b.isMe(j) {
 			name = b.cfg.BotName
@@ -490,7 +503,8 @@ func (b *bot) onMessage(e *events.Message) {
 		return
 	}
 	text, img := messageText(e.Message)
-	if text == "" && img == nil {
+	doc := documentOf(e.Message) // O11
+	if text == "" && img == nil && doc == nil {
 		return // B8: other media ignored
 	}
 	isGroup := chat.Server == types.GroupServer
@@ -541,6 +555,9 @@ func (b *bot) onMessage(e *events.Message) {
 		if img != nil {
 			floodText = strings.TrimSpace("[image] " + text)
 		}
+		if doc != nil {
+			floodText = strings.TrimSpace(fileLabel(doc) + " " + floodText)
+		}
 		if b.floodCheck(ctx, e, key, floodText) {
 			return // M1: timed out just now
 		}
@@ -553,6 +570,9 @@ func (b *bot) onMessage(e *events.Message) {
 	stored := text
 	if img != nil {
 		stored = strings.TrimSpace("[image] " + text)
+	}
+	if doc != nil { // O11
+		stored = strings.TrimSpace(fileLabel(doc) + " " + stored)
 	}
 	qName, qText, qImg := b.quoted(ctx, e.Message)
 	stored = router.WithQuote(stored, qName, qText, 300)
@@ -568,6 +588,9 @@ func (b *bot) onMessage(e *events.Message) {
 
 	if isGroup && img != nil { // F5: a later bare tag may be about this photo
 		b.noteImage(chatKey, img, e.Info.PushName, e.Info.Timestamp)
+	}
+	if doc != nil { // O11: a later request may be about this file
+		b.noteFile(chatKey, doc, e.Info.Timestamp)
 	}
 	if d.Action == router.Store {
 		if err := b.db.AddMessage(ctx, chatKey, line); err != nil {
@@ -635,6 +658,20 @@ func (b *bot) onMessage(e *events.Message) {
 		} else {
 			image = &llm.Image{MediaType: img.GetMimetype(), Data: data}
 		}
+	}
+	// O11: a file in the request, the one it quotes, or the chat's latest.
+	if doc == nil && d.Action == router.Reply {
+		doc = quotedDocument(e.Message)
+	}
+	if doc == nil && d.Action == router.Reply && qName == "" && qText == "" {
+		doc = b.lastFile(chatKey, e.Info.Timestamp)
+	}
+	if doc != nil && d.Action == router.Reply {
+		note, path := b.attachFile(ctx, doc, wl, &image)
+		if path != "" {
+			defer os.Remove(path)
+		}
+		prompt = strings.TrimSpace(prompt + "\n\n" + note)
 	}
 	if prompt == "" && image == nil {
 		return

@@ -273,6 +273,7 @@ flowchart LR
 - [ ] Live on the VM (O1, O7, O8). Done when the owner's DM runs a command as root with a status message, a guest image request comes back as a photo, and the curator still saves facts.
 - [ ] Cost check. Done when a day's average cost per reply on Claude Code turns is compared with v1's.
 - [x] One reply path: Claude Code on OpenRouter only; `!provider`, `!reasoning` and the other providers removed (O10). Done when: `TestRequired` passes and all tests pass without the Anthropic SDK.
+- [x] Files up to 128 KB for turns (O11). Done when: `TestCleanFileName`, `TestDocuments`, `TestAttachFile` and `TestLastFile` pass.
 - [ ] Tag v2.0.0 (O9).
 
 ## Cycle: feature and maintenance

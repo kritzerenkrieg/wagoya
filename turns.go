@@ -47,11 +47,20 @@ func (b *bot) startClaudeCode(ctx context.Context) error {
 	}
 	// The deploy makes owner/ and guest/ setgid to each run user's group
 	// (O5); here they are only created if missing, for a local run.
-	for _, d := range []string{run, filepath.Join(run, "owner"), filepath.Join(run, "guest")} {
+	for _, d := range []string{run, filepath.Join(run, "owner"), filepath.Join(run, "guest"),
+		filepath.Join(run, "owner", "files"), filepath.Join(run, "guest", "files")} {
 		if err := os.MkdirAll(d, 0o750); err != nil {
 			return err
 		}
 	}
+	// O5, O11: a role's user may open its own turn files by name but not
+	// list them, so one guest turn can't find another chat's token or file.
+	for _, d := range []string{"owner", "guest", "owner/files", "guest/files"} {
+		if err := os.Chmod(filepath.Join(run, d), 0o710|os.ModeSetgid); err != nil {
+			return err
+		}
+	}
+	b.files = map[bool]string{true: filepath.Join(run, "owner", "files"), false: filepath.Join(run, "guest", "files")}
 	reg := control.NewRegistry()
 	sock := filepath.Join(run, "control.sock")
 	os.Remove(sock)
