@@ -47,17 +47,22 @@ func (b *bot) startClaudeCode(ctx context.Context) error {
 	}
 	// The deploy makes owner/ and guest/ setgid to each run user's group
 	// (O5); here they are only created if missing, for a local run.
-	for _, d := range []string{run, filepath.Join(run, "owner"), filepath.Join(run, "guest"),
-		filepath.Join(run, "owner", "files"), filepath.Join(run, "guest", "files")} {
-		if err := os.MkdirAll(d, 0o750); err != nil {
-			return err
-		}
+	if err := os.MkdirAll(run, 0o711); err != nil {
+		return err
 	}
 	// O5, O11: a role's user may open its own turn files by name but not
 	// list them, so one guest turn can't find another chat's token or file.
+	// The deploy makes owner/ and guest/ setgid to each run user's group;
+	// wagoya can't set that bit itself (Linux clears it on a chmod by a user
+	// outside the group), so it only creates what is missing, at 0710, and
+	// subfolders inherit the bit.
 	for _, d := range []string{"owner", "guest", "owner/files", "guest/files"} {
-		if err := os.Chmod(filepath.Join(run, d), 0o710|os.ModeSetgid); err != nil {
+		p := filepath.Join(run, d)
+		if err := os.MkdirAll(p, 0o710); err != nil {
 			return err
+		}
+		if fi, err := os.Stat(p); err == nil && (fi.Mode()&os.ModeSetgid == 0 || fi.Mode().Perm()&0o047 != 0) {
+			log.Printf("claudecode: %s is %v; want drwx--s--- with the run user's group, or its turns can't read their files (O5)", p, fi.Mode())
 		}
 	}
 	b.files = map[bool]string{true: filepath.Join(run, "owner", "files"), false: filepath.Join(run, "guest", "files")}
