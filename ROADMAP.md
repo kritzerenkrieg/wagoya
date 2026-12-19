@@ -275,6 +275,7 @@ flowchart LR
 - [x] One reply path: Claude Code on OpenRouter only; `!provider`, `!reasoning` and the other providers removed (O10). Done when: `TestRequired` passes and all tests pass without the Anthropic SDK.
 - [x] Files up to 128 KB for turns (O11). Done when: `TestCleanFileName`, `TestDocuments`, `TestAttachFile` and `TestLastFile` pass.
 - [x] Turn limits per role, one failure message, no search notice (O13). Done when: `TestMaxTurns` and `TestTurnFailure` pass.
+- [x] `!stop` and `!abort` (O14). Done when: `TestStopTurns` and `TestStopCommand` pass.
 - [ ] Tag v2.0.0 (O9).
 
 ## Cycle: feature and maintenance

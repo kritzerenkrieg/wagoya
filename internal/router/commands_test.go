@@ -139,3 +139,12 @@ func TestSlashHint(t *testing.T) {
 		}
 	}
 }
+
+// O14: !stop and !abort are one command.
+func TestStopCommand(t *testing.T) {
+	for _, in := range []string{"!stop", "!abort", "@bot !ABORT"} {
+		if c, ok := ParseCommand(in); !ok || c.Name != "stop" {
+			t.Errorf("%q -> %+v %v", in, c, ok)
+		}
+	}
+}

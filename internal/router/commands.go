@@ -27,8 +27,10 @@ func ParseCommand(text string) (Command, bool) {
 		return Command{}, false
 	}
 	switch name := strings.ToLower(words[0]); name {
-	case "!key", "!reset", "!mute", "!unmute", "!budget", "!web", "!time", "!agent", "!help":
+	case "!key", "!reset", "!mute", "!unmute", "!budget", "!web", "!time", "!agent", "!help", "!stop":
 		return Command{Name: name[1:], Args: words[1:]}, true
+	case "!abort": // O14: the same as !stop
+		return Command{Name: "stop", Args: words[1:]}, true
 	}
 	return Command{}, false
 }
@@ -92,6 +94,7 @@ const HelpText = "Owner commands:\n" +
 	"- !unmute @person: lift a mute or a flood timeout\n" +
 	"- !mute: list who is muted\n" +
 	"- !key: stored API keys (DM only; send !key for details)\n" +
+	"- !stop (or !abort): end the replies running in this chat and the agent's task\n" +
 	"- !agent [new|stop]: the agent's state; new starts a fresh conversation, stop ends a running task"
 
 // WebBackendInfo is one backend in the !web list (W8).

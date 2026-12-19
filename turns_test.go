@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"image"
 	"image/png"
@@ -86,5 +87,27 @@ func TestTurnFailure(t *testing.T) {
 	}
 	if m := turnFailure(boom, time.Minute, 3, "", true); !strings.Contains(m, "Cause: exit status 1: /secret/path broke") || !strings.Contains(m, "3 steps") {
 		t.Errorf("owner cause: %s", m)
+	}
+}
+
+// O14: !stop ends only that chat's running replies, with the stop as the cause.
+func TestStopTurns(t *testing.T) {
+	b := &bot{}
+	ctx1, stop1 := context.WithCancelCause(context.Background())
+	ctx2, stop2 := context.WithCancelCause(context.Background())
+	done1 := b.trackTurn("a", stop1)
+	b.trackTurn("b", stop2)
+	if got := b.stopCommand("a"); got != "Stopping the reply running here." {
+		t.Errorf("stop: %q", got)
+	}
+	if !errors.Is(context.Cause(ctx1), agent.ErrStopped) || ctx2.Err() != nil {
+		t.Error("stopped the wrong turn")
+	}
+	done1()
+	if got := b.stopCommand("a"); !strings.HasPrefix(got, "Nothing is running") {
+		t.Errorf("after: %q", got)
+	}
+	if m := turnFailure(agent.ErrStopped, 90*time.Second, 4, "", false); m != "⏹ Stopped by the owner after 1m30s, 4 steps." {
+		t.Errorf("message: %q", m)
 	}
 }

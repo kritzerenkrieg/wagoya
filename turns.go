@@ -244,6 +244,8 @@ func turnFailure(err error, took time.Duration, steps int, last string, owner bo
 		return fmt.Sprintf("⚠️ Stopped: this ran past the %s one message gets, after %s.%s\nAsk something narrower, one thing at a time. Each message starts over.", lim.Time.Round(time.Second), stepCount(steps), where)
 	case strings.Contains(msg, "spending cap"):
 		return "⚠️ I can't answer right now: today's spending cap is reached. Replies work again tomorrow."
+	case errors.Is(err, agent.ErrStopped):
+		return fmt.Sprintf("⏹ Stopped by the owner after %s, %s.", t, stepCount(steps))
 	case errors.Is(err, context.Canceled):
 		return fmt.Sprintf("⚠️ Stopped after %s: I was restarting. Send it again.", t)
 	case owner:
@@ -367,4 +369,59 @@ func (b *bot) sendImage(chat types.JID, data []byte, mime, caption string, quote
 	}
 	_, err = b.wa.SendMessage(ctx, chat, &waE2E.Message{ImageMessage: img})
 	return err
+}
+
+// trackTurn records a running reply turn in chat so !stop can end it (O14);
+// the returned func forgets it.
+func (b *bot) trackTurn(chat string, stop context.CancelCauseFunc) func() {
+	b.runMu.Lock()
+	defer b.runMu.Unlock()
+	if b.running == nil {
+		b.running = map[string]map[int64]context.CancelCauseFunc{}
+	}
+	if b.running[chat] == nil {
+		b.running[chat] = map[int64]context.CancelCauseFunc{}
+	}
+	b.runSeq++
+	id := b.runSeq
+	b.running[chat][id] = stop
+	return func() {
+		b.runMu.Lock()
+		defer b.runMu.Unlock()
+		delete(b.running[chat], id)
+		if len(b.running[chat]) == 0 {
+			delete(b.running, chat)
+		}
+	}
+}
+
+// stopTurns ends every reply turn running in chat and says how many (O14).
+func (b *bot) stopTurns(chat string) int {
+	b.runMu.Lock()
+	defer b.runMu.Unlock()
+	for _, stop := range b.running[chat] {
+		stop(agent.ErrStopped)
+	}
+	return len(b.running[chat])
+}
+
+// stopCommand runs !stop and !abort (O14): the chat's running replies and
+// the agent's task, whichever chat started it.
+func (b *bot) stopCommand(chat string) string {
+	n := b.stopTurns(chat)
+	task := b.agent != nil && b.agent.Stop()
+	var parts []string
+	switch {
+	case n == 1:
+		parts = append(parts, "the reply running here")
+	case n > 1:
+		parts = append(parts, fmt.Sprintf("the %d replies running here", n))
+	}
+	if task {
+		parts = append(parts, "the agent's task")
+	}
+	if len(parts) == 0 {
+		return "Nothing is running here, and the agent has no task."
+	}
+	return "Stopping " + strings.Join(parts, " and ") + "."
 }

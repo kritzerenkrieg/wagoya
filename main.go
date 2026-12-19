@@ -76,6 +76,9 @@ type bot struct {
 	recentImg  map[string]recentImage // F5: last photo per group chat, memory only
 	recentFile map[string]recentFile  // O11: last file per chat, memory only
 	files      map[bool]string        // O11: where a turn's files go, by owner
+	runMu      sync.Mutex             // O14: guards running and runSeq
+	running    map[string]map[int64]context.CancelCauseFunc
+	runSeq     int64
 
 	budgetMu    sync.Mutex
 	budgetNoted map[string]string // M3: chat -> day its over-budget notice went out
@@ -760,8 +763,15 @@ func (b *bot) onMessage(e *events.Message) {
 		sent := len(system) + len(full) + toolBytes
 		rctx = llm.WithPromptTokens(rctx, func(n int) { b.ratio.Observe(sent, n) })
 	}
-	var st llm.Stats // L4: what this reply cost
+	var st llm.Stats                                // L4: what this reply cost
+	rctx, stopTurn := context.WithCancelCause(rctx) // O14: !stop ends it
+	defer stopTurn(nil)
+	untrack := b.trackTurn(chatKey, stopTurn)
 	reply, err := client.Reply(llm.WithStats(rctx, &st), system, full, image, toolset)
+	untrack()
+	if err != nil && errors.Is(context.Cause(rctx), agent.ErrStopped) {
+		err = agent.ErrStopped
+	}
 	shown := false
 	if progress != nil {
 		shown = progress.finish(err)
@@ -2076,6 +2086,8 @@ func (b *bot) command(ctx context.Context, e *events.Message, cmd router.Command
 		b.send(ctx, chat, b.budgetText(ctx), e)
 	case "agent":
 		b.send(ctx, chat, b.agentCommand(cmd.Args), e)
+	case "stop": // O14: !stop and !abort
+		b.send(ctx, chat, b.stopCommand(chat.String()), e)
 	case "web":
 		b.send(ctx, chat, b.webCommand(cmd.Args), e)
 	case "time":
