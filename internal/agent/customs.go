@@ -27,8 +27,12 @@ type Loaded struct {
 	Warnings []string // files skipped, with why
 }
 
-// Load reads the folder. A missing folder is not an error.
-func (c Customs) Load() Loaded {
+// Load reads the folder for the owner's turns. A missing folder is not an error.
+func (c Customs) Load() Loaded { return c.LoadFor(false) }
+
+// LoadFor reads the folder for one role (O5): a guest's turn gets the MCP
+// servers in mcps-guest/ instead of mcps/, and no scripts.
+func (c Customs) LoadFor(guest bool) Loaded {
 	var l Loaded
 	if c.Dir == "" {
 		return l
@@ -39,7 +43,11 @@ func (c Customs) Load() Loaded {
 		return l
 	}
 	servers := map[string]json.RawMessage{}
-	for _, f := range files(filepath.Join(dir, "mcps"), ".json") {
+	mcps := "mcps"
+	if guest {
+		mcps = "mcps-guest"
+	}
+	for _, f := range files(filepath.Join(dir, mcps), ".json") {
 		raw, err := os.ReadFile(f)
 		if err != nil {
 			l.Warnings = append(l.Warnings, fmt.Sprintf("%s: %v", filepath.Base(f), err))
@@ -53,6 +61,10 @@ func (c Customs) Load() Loaded {
 			continue
 		}
 		for name, s := range doc.MCPServers {
+			if name == "wagoya" { // O2: wagoya's own server
+				l.Warnings = append(l.Warnings, fmt.Sprintf("%s: the name \"wagoya\" is reserved; skipped", filepath.Base(f)))
+				continue
+			}
 			if _, dup := servers[name]; dup {
 				l.Warnings = append(l.Warnings, fmt.Sprintf("%s: server %q is already defined; skipped", filepath.Base(f), name))
 				continue
@@ -67,6 +79,9 @@ func (c Customs) Load() Loaded {
 
 	scripts := filepath.Join(dir, "scripts")
 	for _, f := range files(scripts, "") {
+		if guest {
+			break
+		}
 		if st, err := os.Stat(f); err == nil && st.Mode().IsRegular() && st.Mode()&0o111 != 0 {
 			l.Scripts = append(l.Scripts, filepath.Base(f))
 		}

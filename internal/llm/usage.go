@@ -1,6 +1,9 @@
 package llm
 
-import "context"
+import (
+	"context"
+	"slices"
+)
 
 // J5: the caller can learn how many prompt tokens the first round of a
 // request really used, to calibrate its own size estimate.
@@ -37,6 +40,27 @@ type statsKey struct{}
 // WithStats returns a context whose request adds its usage to s.
 func WithStats(ctx context.Context, s *Stats) context.Context {
 	return context.WithValue(ctx, statsKey{}, s)
+}
+
+// AddStats adds st to the context's Stats, if it has one (O3: a Claude Code
+// turn's usage comes from the proxy, not from a response).
+func AddStats(ctx context.Context, st Stats) {
+	s := statsFrom(ctx)
+	if s == nil {
+		return
+	}
+	s.Cost += st.Cost
+	s.Rounds += st.Rounds
+	s.PromptTokens += st.PromptTokens
+	s.OutputTokens += st.OutputTokens
+	s.ThinkingTokens += st.ThinkingTokens
+	s.WebSearches += st.WebSearches
+	s.CachedTokens += st.CachedTokens
+	for _, p := range st.Providers {
+		if !slices.Contains(s.Providers, p) {
+			s.Providers = append(s.Providers, p)
+		}
+	}
 }
 
 func statsFrom(ctx context.Context) *Stats {

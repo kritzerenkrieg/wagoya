@@ -3,25 +3,18 @@
 package agent
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
-
-	"github.com/kritzerenkrieg/wagoya/internal/llm"
 )
 
 // System is appended to Claude Code's system prompt (R3).
@@ -166,36 +159,8 @@ func (r *Runner) once(ctx context.Context, task, session string, progress Progre
 	if session != "" {
 		args = append(args, "--resume", session)
 	}
-	cmd := exec.CommandContext(ctx, r.Command[0], args...)
 	// R6: nothing of wagoya's environment; the launcher sets the provider.
-	cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8"}
-	cmd.Stdin = strings.NewReader(task)
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) } // sudo passes it on
-	cmd.WaitDelay = 15 * time.Second
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return Result{}, err
-	}
-	if err := cmd.Start(); err != nil {
-		return Result{}, fmt.Errorf("agent: %w", err)
-	}
-	var out bytes.Buffer
-	sc := bufio.NewScanner(stdout)
-	sc.Buffer(make([]byte, 64*1024), 16<<20)
-	for sc.Scan() {
-		out.Write(sc.Bytes())
-		out.WriteByte('\n')
-		if progress != nil {
-			for _, t := range toolUses(sc.Bytes()) {
-				progress(t.Name, t.Input)
-			}
-		}
-	}
-	io.Copy(io.Discard, stdout)
-	runErr := cmd.Wait()
-	r2, ok := llm.ParseCLIResult(out.Bytes())
+	r2, ok, stderr, runErr := Exec(ctx, Spec{Command: r.Command[0], Args: args, Stdin: task, Progress: progress})
 	res := Result{Text: strings.TrimSpace(r2.Result), Session: r2.SessionID, Turns: r2.NumTurns}
 	switch {
 	case ok && r2.IsError:
@@ -206,9 +171,9 @@ func (r *Runner) once(ctx context.Context, task, session string, progress Progre
 	case ok:
 		return res, nil
 	case runErr != nil:
-		return res, fmt.Errorf("agent: %w: %s", runErr, cut(strings.TrimSpace(stderr.String()), 300))
+		return res, fmt.Errorf("agent: %w: %s", runErr, cut(stderr, 300))
 	}
-	return res, fmt.Errorf("agent: no result: %s", cut(strings.TrimSpace(stderr.String()), 300))
+	return res, fmt.Errorf("agent: no result: %s", cut(stderr, 300))
 }
 
 type toolUse struct {
