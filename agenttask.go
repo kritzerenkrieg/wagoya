@@ -102,7 +102,7 @@ func (b *bot) agentTool(r agentRequest) llm.Tool {
 }
 
 // runAgent runs one task with a status message that follows the agent's
-// steps and is deleted once the answer is sent (R8).
+// steps and gets a final edit when it ends; the answer is a new message (R8).
 func (b *bot) runAgent(r agentRequest, task string) {
 	ctx := b.cutCtx()
 	first := "⏳ Working on it"
@@ -110,13 +110,15 @@ func (b *bot) runAgent(r agentRequest, task string) {
 		first = "⏳ Waiting for the previous task"
 	}
 	st := newAgentStatus(b, r.chat, b.send(ctx, r.chat, first, r.e))
-	defer st.remove()
+	var steps atomic.Int32
 
 	before, uerr := b.openRouterUsage(ctx)
 	res, err := b.agent.RunWith(ctx, task, func(tool string, in map[string]any) {
+		steps.Add(1)
 		st.set(agent.Describe(tool, in, !r.group))
 	})
-	if uerr == nil { // R5: OpenRouter's own count, not Claude Code's estimate
+	st.finish(agentFinal(err, res.Took, int(steps.Load()))) // R8: never deleted, so the chat isn't left with "deleted" notes
+	if uerr == nil {                                        // R5: OpenRouter's own count, not Claude Code's estimate
 		if after, err := b.openRouterUsage(context.Background()); err == nil && after > before {
 			b.account("agent "+r.chatKey, llm.Stats{Cost: after - before, Rounds: res.Turns})
 		}
@@ -141,6 +143,20 @@ func (b *bot) runAgent(r agentRequest, task string) {
 	if err := b.db.AddMessage(sctx, r.chatKey, router.Line{Time: time.Now(), SenderName: b.cfg.BotName, FromBot: true, Text: text, ID: id}); err != nil {
 		log.Printf("store agent answer: %v", err)
 	}
+}
+
+// agentFinal is the status message's last edit (R8).
+func agentFinal(err error, took time.Duration, steps int) string {
+	t := took.Round(time.Second)
+	switch {
+	case errors.Is(err, agent.ErrStopped):
+		return fmt.Sprintf("⏹ Stopped after %s", t)
+	case err != nil:
+		return fmt.Sprintf("❌ Failed after %s", t)
+	case steps == 1:
+		return fmt.Sprintf("✅ Done in %s, 1 step", t)
+	}
+	return fmt.Sprintf("✅ Done in %s, %d steps", t, steps)
 }
 
 // agentStatus is the one status message of a task (R8).
@@ -179,32 +195,32 @@ func (s *agentStatus) loop() {
 			s.mu.Lock()
 			want := s.want
 			s.mu.Unlock()
-			if want == "" || want == s.shown || s.id == "" {
+			if want == "" || want == s.shown {
 				continue
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			_, err := s.b.wa.SendMessage(ctx, s.chat, s.b.wa.BuildEdit(s.chat, s.id,
-				&waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(want)}}))
-			cancel()
-			if err != nil {
-				log.Printf("agent status edit: %v", err)
-			}
+			s.edit(want)
 			s.shown = want
 		}
 	}
 }
 
-// remove stops the edits and deletes the status message.
-func (s *agentStatus) remove() {
+// finish stops the step edits and makes final the message's last text.
+func (s *agentStatus) finish(final string) {
 	close(s.stop)
 	<-s.done
+	s.edit(final)
+}
+
+// edit replaces the status message's text.
+func (s *agentStatus) edit(text string) {
 	if s.id == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if _, err := s.b.wa.SendMessage(ctx, s.chat, s.b.wa.BuildRevoke(s.chat, types.EmptyJID, s.id)); err != nil {
-		log.Printf("agent status delete: %v", err)
+	if _, err := s.b.wa.SendMessage(ctx, s.chat, s.b.wa.BuildEdit(s.chat, s.id,
+		&waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(text)}})); err != nil {
+		log.Printf("agent status edit: %v", err)
 	}
 }
 

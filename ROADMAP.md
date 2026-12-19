@@ -257,10 +257,10 @@ flowchart LR
 ## Phase R: Owner's agent
 
 **Goal:** the owner gets a root-capable agent through the bot, as in tegoya, and nobody else does.
-**Exit:** a week of live use on the VM where owner tasks finish with a status message that is deleted after the answer, and no non-owner request shows a `run_agent` call in the logs.
+**Exit:** a week of live use on the VM where owner tasks finish with a status message whose last edit says how it ended, followed by the answer as a new message, and no non-owner request shows a `run_agent` call in the logs.
 
 - [ ] Agent runner, owner-only tool, background answer, progress message, `!agent` (R1-R6, R8). Done when: `internal/agent` tests (result, flags, resume, stale session, errors, timeout, stop, queue, group-safe status) pass with `-race`; `TestOwnerToolsAgent`, `TestAgentTask`, `TestAgentToolBudget`, `TestOpenRouterUsage` and `TestAgentCommand` pass.
-- [ ] Move to the VM (R7). Done when: the bot connects on the VM, the curator, web search and page reading work, the VPS copy is stopped and disabled, and an owner DM task ("uptime and free memory") answers with its status message deleted.
+- [ ] Move to the VM (R7). Done when: the bot connects on the VM, the curator, web search and page reading work, the VPS copy is stopped and disabled, and an owner DM task ("uptime and free memory") answers, with its status message edited to "✅ Done …".
 - [ ] Live check (R1, R8). Done when: the Phase R exit check passes.
 
 ## Cycle: feature and maintenance

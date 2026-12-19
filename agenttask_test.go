@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kritzerenkrieg/wagoya/internal/agent"
 	"github.com/kritzerenkrieg/wagoya/internal/config"
@@ -116,5 +118,23 @@ func TestAgentCommand(t *testing.T) {
 	}
 	if out := b.agentCommand([]string{"x"}); !strings.HasPrefix(out, "Usage") {
 		t.Fatalf("usage: %q", out)
+	}
+}
+
+// R8: the status message's last edit says how the task ended.
+func TestAgentFinal(t *testing.T) {
+	for _, c := range []struct {
+		err   error
+		steps int
+		want  string
+	}{
+		{nil, 3, "✅ Done in 42s, 3 steps"},
+		{nil, 1, "✅ Done in 42s, 1 step"},
+		{agent.ErrStopped, 2, "⏹ Stopped after 42s"},
+		{errors.New("boom"), 2, "❌ Failed after 42s"},
+	} {
+		if got := agentFinal(c.err, 42*time.Second+300*time.Millisecond, c.steps); got != c.want {
+			t.Errorf("agentFinal(%v, %d) = %q, want %q", c.err, c.steps, got, c.want)
+		}
 	}
 }

@@ -265,7 +265,7 @@ Each triggered request runs in its own goroutine, serialised per chat.
 
 **DM**: whitelisted → same as a triggered message, no prefix needed (B4). Otherwise → fixed denial text, nothing stored (B7, B14); a non-owner's `!command` is dropped first, with no reply (L12).
 
-**Owner asks for something done on the machine** (R1–R8): the reply model, offered `run_agent` only because the sender is whitelisted, calls it and answers with one line that it's on it. In the background the bot posts "⏳ Working on it" quoting the request, runs Claude Code with the owner's own words (plus the quoted message and the model's brief as context, never the transcript), edits that status with each step (generic in groups), sends the agent's answer quoting the request, stores it, and deletes the status. `!agent stop` ends it; `!agent new` forgets the conversation.
+**Owner asks for something done on the machine** (R1–R8): the reply model, offered `run_agent` only because the sender is whitelisted, calls it and answers with one line that it's on it. In the background the bot posts "⏳ Working on it" quoting the request, runs Claude Code with the owner's own words (plus the quoted message and the model's brief as context, never the transcript), edits that status with each step (generic in groups), gives the status a final edit ("✅ Done in 42s, 3 steps"), then sends the agent's answer as a new message quoting the request and stores it. The status is never deleted. `!agent stop` ends it; `!agent new` forgets the conversation.
 
 **Added to a group**: leave unless the adder is whitelisted and a whitelisted member is present. Also leave when the last whitelisted member leaves, and at startup for any group without one (B15).
 
