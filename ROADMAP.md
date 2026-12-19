@@ -264,6 +264,16 @@ flowchart LR
 - [ ] Move to the VM (R7). Done when: the bot connects on the VM, the curator, web search and page reading work, the VPS copy is stopped and disabled, and an owner DM task ("uptime and free memory") answers, with its status message edited to "✅ Done …".
 - [ ] Live check (R1, R8). Done when: the Phase R exit check passes.
 
+## Phase O: v2, every reply is a Claude Code turn
+
+- [x] Turn registry, control socket and `wagoya mcp` (O2). Done when: `TestTurnScoping`, `TestTurnExpiry` and `TestMCPServer` pass.
+- [x] Model proxy (O3). Done when: `TestProxyForwards`, `TestProxyStream` and `TestProxyRefuses` pass.
+- [x] The `claudecode` provider, roles and `send_image` (O1, O4-O8). Done when: `TestGuestTurn`, `TestOwnerTurn`, `TestReadOutbox` and `TestClaudeCodeProvider` pass.
+- [ ] The guest sandbox on the VM (O5). Done when, as a guest: deleting `/etc/hosts` and reading wagoya's `.env` fail, a LAN scan is blocked, and a web question and a reminder work.
+- [ ] Live on the VM (O1, O7, O8). Done when the owner's DM runs a command as root with a status message, a guest image request comes back as a photo, and the curator still saves facts.
+- [ ] Cost check, then `DEFAULT_PROVIDER=claudecode`. Done when a day's average cost per reply is compared with v1's.
+- [ ] Tag v2.0.0 (O9).
+
 ## Cycle: feature and maintenance
 
 **Feature turn**

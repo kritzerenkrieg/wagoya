@@ -39,7 +39,7 @@ Work does not end after the last phase. Each new feature is a new lettered phase
 - Run the verification commands before reporting done.
 - Before every commit, review the staged diff (`git diff --cached`) and the commit message for privacy and security, and say in the report that you did:
   - Privacy: nothing from the private-info rule under **Never**.
-  - Security: no secrets, tokens, keys or credentials (also in tests, examples and logs); no weakened guards (whitelist and owner checks, B7/B9/B15, I2's public-address check, I4's key scoping, tool permissions); no new path where chat, web or tool content can run commands, reach private addresses or leak stored data. The one exception is R1: the owner's own words, by WhatsApp ID, may start an agent task; keep it owner-only.
+  - Security: no secrets, tokens, keys or credentials (also in tests, examples and logs); no weakened guards (whitelist and owner checks, B7/B9/B15, I2's public-address check, I4's key scoping, tool permissions); no new path where chat, web or tool content can run commands, reach private addresses or leak stored data. The one exception is R1 and O4/O5: the owner's own words, by WhatsApp ID, run with full rights; everyone else's turns run sandboxed as the guest (O5). Keep the role check by WhatsApp ID and the guest's limits enforced by the system, not only the prompt.
   - Fix what you find before committing; if a fix is out of scope, stop and ask.
 
 **Ask first**

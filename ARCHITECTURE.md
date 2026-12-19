@@ -247,6 +247,7 @@ A WhatsApp number backed by Claude that the user can DM and add to groups (A1).
 | Rate limits | `internal/ratelimit` | Global 3 s message pacing with queue (B18); per-chat denial cooldown (B14) | in-memory |
 | LLM | `internal/llm` | One stateless request, text + optional image (B6, B8); refusals passed through (B13) | `data/claude-work/` (CLI cwd) |
 | Config | `internal/config` | `.env` loading and validation | — |
+| Claude Code turns | `internal/claudecode`, `internal/control`, `internal/orproxy`, `mcpserver.go`, `turns.go` | On the `claudecode` provider every reply is one headless Claude Code turn (O1): the owner's as `wagoya-agent` with full rights, everyone else's as the sandboxed `wagoya-guest` (O4, O5). The turn's tools come over MCP from `wagoya mcp`, which forwards to the daemon's control socket under a one-time token (O2); the model goes through the local proxy, which holds the OpenRouter key, enforces the cap and meters cost (O3). Slow or working turns get a status message (O7); `send_image` sends from the role's outbox (O8) | `run/` |
 | Owner's agent | `internal/agent`, `agenttask.go` | Runs an owner task on a headless Claude Code through the `AGENT_COMMAND` launcher, one at a time, resuming the last conversation; streams tool calls into a status message; counts the cost from OpenRouter's key usage (R1–R8); loads the owner's `customs/` (MCP servers, scripts, instructions) for every task (R9) | `data/agent_session`, `customs/` |
 
 Each triggered request runs in its own goroutine, serialised per chat.
@@ -264,6 +265,8 @@ Each triggered request runs in its own goroutine, serialised per chat.
 
 
 **DM**: whitelisted → same as a triggered message, no prefix needed (B4). Otherwise → fixed denial text, nothing stored (B7, B14); a non-owner's `!command` is dropped first, with no reply (L12).
+
+**A reply on the `claudecode` provider** (O1–O8): the bot builds the prompt and toolset as for any provider, registers the toolset under a new turn token, writes the turn's settings file (proxy URL, token, socket) into `run/owner/` or `run/guest/` by the requester's WhatsApp ID check, and starts Claude Code through that role's launcher. Claude Code starts `wagoya mcp`, which lists and calls the turn's tools in the daemon; its model calls reach the proxy, which forwards them to OpenRouter with the real key and adds the reported cost to the turn. The final answer goes through the normal reply pipeline. The token ends with the turn.
 
 **Owner asks for something done on the machine** (R1–R8): the reply model, offered `run_agent` only because the sender is whitelisted, calls it and answers with one line that it's on it. In the background the bot posts "⏳ Working on it" quoting the request, runs Claude Code with the owner's own words (plus the quoted message and the model's brief as context, never the transcript), edits that status with each step (generic in groups), gives the status a final edit ("✅ Done in 42s, 3 steps"), then sends the agent's answer as a new message quoting the request and stores it. The status is never deleted. `!agent stop` ends it; `!agent new` forgets the conversation.
 
