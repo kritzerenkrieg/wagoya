@@ -103,8 +103,19 @@ type bot struct {
 // reexec asks main to start the program afresh once it has shut down (L15).
 var reexec atomic.Bool
 
+// version is set at build time (O9): -ldflags "-X main.version=v2.0.0".
+var version = "dev"
+
 func main() {
 	defer restartIfAsked() // first in, so it runs last: after every Close
+	if len(os.Args) > 1 && os.Args[1] == "version" {
+		fmt.Println(version)
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "mcp" { // O2: started by Claude Code for one turn
+		os.Exit(runMCP())
+	}
+	log.Printf("wagoya %s", version) // O9
 	if err := config.LoadDotEnv(".env"); err != nil {
 		log.Fatalf("read .env: %v", err)
 	}
@@ -2150,7 +2161,7 @@ func (b *bot) command(ctx context.Context, e *events.Message, cmd router.Command
 			b.restart()
 		}
 	case "help":
-		b.send(ctx, chat, router.HelpText, e)
+		b.send(ctx, chat, router.HelpText+"\n\nwagoya "+version, e) // O9
 	}
 }
 
