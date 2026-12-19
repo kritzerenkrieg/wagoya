@@ -276,7 +276,7 @@ flowchart LR
 - [x] Files up to 128 KB for turns (O11). Done when: `TestCleanFileName`, `TestDocuments`, `TestAttachFile` and `TestLastFile` pass.
 - [x] Turn limits per role, one failure message, no search notice (O13). Done when: `TestMaxTurns` and `TestTurnFailure` pass.
 - [x] `!stop` and `!abort` (O14). Done when: `TestStopTurns` and `TestStopCommand` pass.
-- [ ] Tag v2.0.0 (O9).
+- [x] Tag v2.0.0 (O9).
 
 ## Cycle: feature and maintenance
 
