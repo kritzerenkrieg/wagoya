@@ -12,54 +12,35 @@ import (
 	"time"
 )
 
-// Providers is every model provider, in the order !provider lists them (L13).
-var Providers = []string{"claudecode", "anthropic", "openrouter", "openai"}
+// CuratorEffort is the curator's reasoning effort (O10; Y1 measured it).
+const CuratorEffort = "medium"
 
-// ProviderConf is one provider's model (L13). Its reasoning effort isn't
-// configured here: it is DefaultEffort until an owner sets it with
-// !reasoning, which is stored in SQLite (Y1).
-type ProviderConf struct {
-	Model string
-}
-
-// DefaultEffort is every provider's reasoning effort until !reasoning sets
-// one (Y1).
-const DefaultEffort = "medium"
-
-// RetiredEffortKeys were the per-provider effort keys before Y1; they are
-// ignored, and main logs any that are still set.
-var RetiredEffortKeys = []string{"ANTHROPIC_EFFORT", "OPENROUTER_EFFORT", "LLM_EFFORT"}
+// RetiredKeys are .env keys v2 no longer reads (O10, Y1); main logs any
+// that are still set.
+var RetiredKeys = []string{"DEFAULT_PROVIDER", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_BIN", "ANTHROPIC_MODEL",
+	"LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL", "ANTHROPIC_EFFORT", "OPENROUTER_EFFORT", "LLM_EFFORT"}
 
 type Config struct {
-	Provider string // DEFAULT_PROVIDER: "anthropic", "openrouter" (G1) or "openai" (G5)
-	// Ready holds the providers whose credentials are set, so !provider can
-	// switch to them (L13); Provider is always among them.
-	Ready           map[string]ProviderConf
-	OpenRouterKey   string
-	LLMBaseURL      string // G5: OpenAI-compatible API base, e.g. https://api.abliteration.ai/v1
-	LLMKey          string // G5
-	AnthropicAPIKey string
-	OAuthToken      string
-	ClaudeBin       string
-	WhitelistPN     map[string]bool // phone numbers, digits with country code (B9)
-	Trigger         string
-	PairNumber      string
-	BotName         string
-	Model           string   // the default provider's (L13)
-	IgnoredKeys     []string // Y1: retired keys still set in the environment
-	HistoryLimit    int
-	MemoryResults   int
-	ContextTokens   int
-	SendInterval    time.Duration
-	WebTools        bool
-	WebSearchURL    string // W1: local open-websearch daemon; "" turns web off
-	PageReaderURL   string // W10: local fastCRW server that reads pages; "" = the daemon reads them
-	WebBackend      string // W8: "builtin" or "openrouter" at startup
-	ResearchModel   string // W8: OpenRouter model that digests search results
-	ResearchRaw     int    // W8: raw tokens gathered per search (tools clamps it)
-	ResearchTokens  int    // W8: digest size per search; 0 = no deep search
-	APITools        bool   // I1: http_request + MCP tools for whitelisted requesters
-	MCPConfig       string // I3: path to mcp.json
+	OpenRouterKey  string          // O10: the one key, for Claude Code turns (through the proxy) and the curator
+	WhitelistPN    map[string]bool // phone numbers, digits with country code (B9)
+	Trigger        string
+	PairNumber     string
+	BotName        string
+	Model          string   // OPENROUTER_MODEL: the curator's, and Claude Code's unless AGENT_MODEL is set
+	IgnoredKeys    []string // retired keys still set in the environment
+	HistoryLimit   int
+	MemoryResults  int
+	ContextTokens  int
+	SendInterval   time.Duration
+	WebTools       bool
+	WebSearchURL   string // W1: local open-websearch daemon; "" turns web off
+	PageReaderURL  string // W10: local fastCRW server that reads pages; "" = the daemon reads them
+	WebBackend     string // W8: "builtin" or "openrouter" at startup
+	ResearchModel  string // W8: OpenRouter model that digests search results
+	ResearchRaw    int    // W8: raw tokens gathered per search (tools clamps it)
+	ResearchTokens int    // W8: digest size per search; 0 = no deep search
+	APITools       bool   // I1: http_request + MCP tools for whitelisted requesters
+	MCPConfig      string // I3: path to mcp.json
 	// R2: the owner's agent, off when AgentCommand is empty.
 	AgentCommand  []string
 	AgentModel    string
@@ -160,18 +141,12 @@ func ParseWhitelist(s string) (map[string]bool, error) {
 
 func Load() (*Config, error) {
 	c := &Config{
-		AnthropicAPIKey: get("ANTHROPIC_API_KEY", ""),
-		OAuthToken:      get("CLAUDE_CODE_OAUTH_TOKEN", ""),
-		ClaudeBin:       get("CLAUDE_BIN", "claude"),
-		Trigger:         get("TRIGGER", "!$"),
-		PairNumber:      get("PAIR_NUMBER", ""),
-		BotName:         get("BOT_NAME", "Claude"),
-		Provider:        strings.ToLower(get("DEFAULT_PROVIDER", "anthropic")),
-		OpenRouterKey:   get("OPENROUTER_API_KEY", ""),
-		LLMBaseURL:      get("LLM_BASE_URL", ""),
-		LLMKey:          get("LLM_API_KEY", ""),
-		DataDir:         get("DATA_DIR", "data"),
-		MCPConfig:       get("MCP_CONFIG", ""),
+		Trigger:       get("TRIGGER", "!$"),
+		PairNumber:    get("PAIR_NUMBER", ""),
+		BotName:       get("BOT_NAME", "Claude"),
+		OpenRouterKey: get("OPENROUTER_API_KEY", ""),
+		DataDir:       get("DATA_DIR", "data"),
+		MCPConfig:     get("MCP_CONFIG", ""),
 	}
 	var err error
 	if c.WhitelistPN, err = ParseWhitelist(get("WHITELIST", "")); err != nil {
@@ -250,41 +225,15 @@ func Load() (*Config, error) {
 	if c.DenyCooldown, err = getDuration("DENY_COOLDOWN", time.Minute); err != nil {
 		return nil, err
 	}
-	// L13: each provider has its own model and effort; it is ready when its
-	// credentials are set.
-	c.Ready = map[string]ProviderConf{}
-	if c.AnthropicAPIKey != "" || c.OAuthToken != "" {
-		c.Ready["anthropic"] = ProviderConf{get("ANTHROPIC_MODEL", "claude-haiku-5-5")}
-	}
-	if c.OpenRouterKey != "" {
-		c.Ready["openrouter"] = ProviderConf{get("OPENROUTER_MODEL", "deepseek/deepseek-v4.1-flash-1017")}
-	}
-	c.AgentModel = get("AGENT_MODEL", c.Ready["openrouter"].Model)                   // R2
-	if len(c.AgentCommand) > 0 && len(c.GuestCommand) > 0 && c.OpenRouterKey != "" { // O1
-		c.Ready["claudecode"] = ProviderConf{c.AgentModel}
-	}
-	if c.LLMBaseURL != "" || c.LLMKey != "" { // G5: any OpenAI-compatible chat completions API
-		m := get("LLM_MODEL", "")
-		if c.LLMBaseURL == "" || c.LLMKey == "" || m == "" {
-			return nil, fmt.Errorf("the openai provider needs LLM_BASE_URL, LLM_API_KEY and LLM_MODEL")
-		}
-		c.Ready["openai"] = ProviderConf{m}
-	}
-	pc, ok := c.Ready[c.Provider]
+	// O10: Claude Code on OpenRouter is the only reply path.
 	switch {
-	case ok:
-		c.Model = pc.Model
-	case c.Provider == "anthropic":
-		return nil, fmt.Errorf("set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN")
-	case c.Provider == "openrouter":
-		return nil, fmt.Errorf("DEFAULT_PROVIDER=openrouter needs OPENROUTER_API_KEY")
-	case c.Provider == "openai":
-		return nil, fmt.Errorf("DEFAULT_PROVIDER=openai needs LLM_BASE_URL, LLM_API_KEY and LLM_MODEL")
-	case c.Provider == "claudecode":
-		return nil, fmt.Errorf("DEFAULT_PROVIDER=claudecode needs AGENT_COMMAND, GUEST_COMMAND and OPENROUTER_API_KEY")
-	default:
-		return nil, fmt.Errorf("DEFAULT_PROVIDER must be %s, got %q", strings.Join(Providers, ", "), c.Provider)
+	case c.OpenRouterKey == "":
+		return nil, fmt.Errorf("set OPENROUTER_API_KEY")
+	case len(c.AgentCommand) == 0 || len(c.GuestCommand) == 0:
+		return nil, fmt.Errorf("set AGENT_COMMAND and GUEST_COMMAND: every reply is a Claude Code turn (O1, O5)")
 	}
+	c.Model = get("OPENROUTER_MODEL", "deepseek/deepseek-v4.1-flash-1017")
+	c.AgentModel = get("AGENT_MODEL", c.Model) // R2
 	// J2 c: embeddings go through OpenRouter, so they need its key.
 	switch m := get("EMBED_MODEL", "openai/text-embedding-3-small"); strings.ToLower(m) {
 	case "off", "none", "false", "0":
@@ -293,7 +242,7 @@ func Load() (*Config, error) {
 			c.EmbedModel = m
 		}
 	}
-	for _, k := range RetiredEffortKeys {
+	for _, k := range RetiredKeys {
 		if os.Getenv(k) != "" {
 			c.IgnoredKeys = append(c.IgnoredKeys, k)
 		}

@@ -52,14 +52,9 @@ type bot struct {
 	cfg     *config.Config
 	wa      *whatsmeow.Client
 	db      *store.Store
-	models  atomic.Pointer[models] // L13: the active provider's clients, swapped by !provider
-	// Y1: !reasoning's effort per provider, loaded from and saved to
-	// settings; a provider without one runs at config.DefaultEffort.
-	// Guarded by modelsMu with the swap.
-	effort   map[string]string
-	modelsMu sync.Mutex
-	http     *llm.Tool  // I1: http_request, offered to everyone who can trigger the bot (I2)
-	mcp      []llm.Tool // I1: MCP tools, offered only to whitelisted requesters (I2)
+	models  *models    // O10: set once at startup
+	http    *llm.Tool  // I1: http_request, offered to everyone who can trigger the bot (I2)
+	mcp     []llm.Tool // I1: MCP tools, offered only to whitelisted requesters (I2)
 	// R1, R2: the owner's agent (nil when off) and OpenRouter's key-usage URL (R5).
 	agent       *agent.Runner
 	agentKeyURL string
@@ -179,23 +174,17 @@ func main() {
 	b := &bot{cfg: cfg, db: db, curIdle: map[string]*time.Timer{}, wlLID: map[string]bool{},
 		pacer: ratelimit.NewPacer(cfg.SendInterval), denyCool: ratelimit.NewCooldown(cfg.DenyCooldown),
 		flood: ratelimit.NewFlood(floodLimit, floodWindow), budgetNoted: map[string]string{}, recentImg: map[string]recentImage{}}
-	for _, k := range cfg.IgnoredKeys { // Y1
-		log.Printf("%s in .env is ignored: reasoning effort is set with !reasoning and stored in the database (default %s)", k, config.DefaultEffort)
+	for _, k := range cfg.IgnoredKeys { // O10
+		log.Printf("%s in .env is ignored: v2 replies are Claude Code turns on OpenRouter, the curator runs at effort %s", k, config.CuratorEffort)
 	}
 	b.restart = func() { reexec.Store(true); stop() } // L15: !time restarts to apply a new zone
 	b.quit, b.schedBusy = ctx, make(chan struct{}, 1)
 	b.cut, b.cutSends = context.WithCancel(context.Background())
-	b.loadEfforts(ctx)
-	if _, ok := cfg.Ready["claudecode"]; ok { // O1
-		if err := b.startClaudeCode(ctx); err != nil {
-			if cfg.Provider == "claudecode" {
-				log.Fatalf("claudecode: %v", err)
-			}
-			log.Printf("claudecode: off: %v", err)
-			delete(cfg.Ready, "claudecode")
-		}
+	if err := b.startClaudeCode(ctx); err != nil { // O1, O10: the only reply path
+		log.Fatalf("claudecode: %v", err)
 	}
-	b.models.Store(newModels(cfg, cfg.Provider, b.effortFor(cfg.Provider), true))
+	b.models = &models{reply: ccReply, curator: llm.NewOpenRouter(cfg.OpenRouterKey, cfg.Model, config.CuratorEffort)}
+	log.Printf("curator via OpenRouter, model %s, effort %s", cfg.Model, config.CuratorEffort)
 	// W1: our own web tools, for everyone. Set up even when the default
 	// provider has no tool calls, since !provider can switch to one that does
 	// (L13); promptBudget and the toolsets check SupportsTools per reply.
@@ -1709,40 +1698,11 @@ func (b *bot) promptBudget(tools bool) int {
 	return n
 }
 
-// models is one provider's clients (L13): replies, and the curator's
-// background passes (H1), which never use the web.
+// models are the bot's two clients (O10): replies are Claude Code turns,
+// the curator's background passes (H1) call OpenRouter directly.
 type models struct {
-	provider string
-	effort   string // the effort both clients run at (L13, Y1)
-	reply    llm.Client
-	curator  llm.Client
-}
-
-func newModels(cfg *config.Config, provider, effort string, announce bool) *models {
-	if provider == "claudecode" { // O1: replies are Claude Code turns; the curator stays on OpenRouter
-		if announce {
-			log.Printf("model via Claude Code turns, model %s; curator via OpenRouter", cfg.Ready["claudecode"].Model)
-		}
-		return &models{provider: provider, effort: effort, reply: ccReply, curator: newClient(cfg, "openrouter", effort, false, false)}
-	}
-	return &models{provider: provider, effort: effort,
-		reply:   newClient(cfg, provider, effort, cfg.WebTools, announce),
-		curator: newClient(cfg, provider, effort, false, false)}
-}
-
-// effortFor is the effort a provider runs at: its stored !reasoning level,
-// else config.DefaultEffort (Y1). The caller holds modelsMu.
-func (b *bot) effortFor(provider string) string {
-	if e, ok := b.effort[provider]; ok {
-		return e
-	}
-	return config.DefaultEffort
-}
-
-// effortOf is a provider's effort setting with what its client really runs
-// at (Y1), for every reply that shows an effort.
-func effortOf(provider, e string) router.Effort {
-	return router.Effort{Set: e, Runs: llm.EffectiveEffort(provider, e)}
+	reply   llm.Client
+	curator llm.Client
 }
 
 // restartIfAsked replaces the process with a fresh run of the same binary,
@@ -1798,119 +1758,9 @@ func (b *bot) timeCommand(ctx context.Context, args []string) (reply string, res
 	return router.TimeSet(zone), true
 }
 
-// effortKey is the settings key of a provider's !reasoning level (Y1).
-func effortKey(provider string) string { return "effort:" + provider }
-
-// loadEfforts reads every ready provider's stored !reasoning level (Y1). A
-// missing, unreadable or unknown one leaves it at config.DefaultEffort.
-func (b *bot) loadEfforts(ctx context.Context) {
-	b.effort = map[string]string{}
-	for name := range b.cfg.Ready {
-		v, err := b.db.Setting(ctx, effortKey(name))
-		switch {
-		case err != nil:
-			log.Printf("reasoning: load %s: %v", name, err)
-		case v == "":
-		case !slices.Contains(router.Efforts, v):
-			log.Printf("reasoning: ignoring stored level %q for %s", v, name)
-		default:
-			b.effort[name] = v
-		}
-	}
-}
-
-// replyLLM and curatorLLM are the active provider's clients (L13).
-func (b *bot) replyLLM() llm.Client   { return b.models.Load().reply }
-func (b *bot) curatorLLM() llm.Client { return b.models.Load().curator }
-
-// newClient builds the model client for a provider (A5, G1, G5) with that
-// provider's model and the given effort (L13, Y1). The provider must be in
-// cfg.Ready.
-func newClient(cfg *config.Config, provider, effort string, web, announce bool) llm.Client {
-	logf := func(f string, a ...any) {
-		if announce {
-			log.Printf(f, a...)
-		}
-	}
-	pc := cfg.Ready[provider]
-	switch {
-	case provider == "openrouter":
-		logf("model via OpenRouter, model %s, effort %s", pc.Model, effort)
-		return llm.NewOpenRouter(cfg.OpenRouterKey, pc.Model, effort)
-	case provider == "openai":
-		logf("model via OpenAI-compatible API %s, model %s, effort %s", cfg.LLMBaseURL, pc.Model, effort)
-		return llm.NewOpenAICompat(cfg.LLMBaseURL, cfg.LLMKey, pc.Model, effort)
-	case cfg.AnthropicAPIKey != "":
-		logf("Claude via Messages API, model %s, effort %s", pc.Model, effort)
-		return llm.NewAPI(cfg.AnthropicAPIKey, pc.Model, effort)
-	default:
-		logf("Claude via %s CLI (subscription token), model %s, effort %s", cfg.ClaudeBin, pc.Model, effort)
-		return llm.NewCLI(cfg.ClaudeBin, cfg.OAuthToken, pc.Model, effort, filepath.Join(cfg.DataDir, "claude-work"), web)
-	}
-}
-
-// providerCommand runs !provider (L13): with a ready provider's name it
-// switches replies and the curator to it until the next restart; with no
-// argument, or a wrong one, it lists the providers and the active one.
-func (b *bot) providerCommand(args []string) string {
-	b.modelsMu.Lock()
-	defer b.modelsMu.Unlock()
-	active := b.models.Load().provider
-	var list []router.ProviderInfo
-	for _, name := range config.Providers {
-		pc := b.cfg.Ready[name]
-		list = append(list, router.ProviderInfo{Name: name, Model: pc.Model, Effort: effortOf(name, b.effortFor(name))})
-	}
-	if len(args) == 0 {
-		return router.ProviderText(active, list, "")
-	}
-	name := strings.ToLower(args[0])
-	pc, ready := b.cfg.Ready[name]
-	switch {
-	case len(args) > 1 || !slices.Contains(config.Providers, name):
-		return router.ProviderText(active, list, fmt.Sprintf("Unknown provider %q.", strings.Join(args, " ")))
-	case !ready:
-		return router.ProviderText(active, list, name+" isn't set up: its key is missing in .env.")
-	case name == active:
-		return router.ProviderText(active, list, "Already on "+name+".")
-	}
-	effort := b.effortFor(name)
-	b.models.Store(newModels(b.cfg, name, effort, true))
-	log.Printf("provider switched: %s -> %s (L13)", active, name)
-	return fmt.Sprintf("Switched to *%s*: %s, effort %s.\nIt goes back to %s (DEFAULT_PROVIDER) on restart.", name, pc.Model, effortOf(name, effort), b.cfg.Provider)
-}
-
-// reasoningCommand runs !reasoning (Y1): with a level it saves it for the
-// active provider and rebuilds that provider's reply and curator clients at
-// it; with none, or a wrong one, it shows the current effort.
-func (b *bot) reasoningCommand(ctx context.Context, args []string) string {
-	b.modelsMu.Lock()
-	defer b.modelsMu.Unlock()
-	m := b.models.Load()
-	def := config.DefaultEffort
-	effort := func(e string) router.Effort { return effortOf(m.provider, e) }
-	if len(args) == 0 {
-		return router.ReasoningText(m.provider, effort(m.effort), def, "")
-	}
-	level := strings.ToLower(args[0])
-	switch {
-	case len(args) > 1 || !slices.Contains(router.Efforts, level):
-		return router.ReasoningText(m.provider, effort(m.effort), def, fmt.Sprintf("Unknown level %q.", strings.Join(args, " ")))
-	case level == m.effort:
-		return router.ReasoningText(m.provider, effort(m.effort), def, "Already at "+level+".")
-	}
-	if err := b.db.SetSetting(ctx, effortKey(m.provider), level); err != nil {
-		log.Printf("reasoning: save %s: %v", m.provider, err)
-		return router.ReasoningText(m.provider, effort(m.effort), def, "Couldn't save "+level+", so nothing changed.")
-	}
-	if b.effort == nil {
-		b.effort = map[string]string{}
-	}
-	b.effort[m.provider] = level
-	b.models.Store(newModels(b.cfg, m.provider, level, true))
-	log.Printf("reasoning on %s: %s -> %s (Y1)", m.provider, m.effort, level)
-	return router.ReasoningSet(m.provider, effort(level))
-}
+// replyLLM and curatorLLM are the bot's clients (O10).
+func (b *bot) replyLLM() llm.Client   { return b.models.reply }
+func (b *bot) curatorLLM() llm.Client { return b.models.curator }
 
 // replyTimeout is how long one incoming message may take, model calls,
 // deep searches (W8) and the W5/W6 retry included (W9).
@@ -2185,10 +2035,6 @@ func (b *bot) command(ctx context.Context, e *events.Message, cmd router.Command
 		b.send(ctx, chat, b.muteCommand(ctx, e, cmd), e)
 	case "budget":
 		b.send(ctx, chat, b.budgetText(ctx), e)
-	case "provider":
-		b.send(ctx, chat, b.providerCommand(cmd.Args), e)
-	case "reasoning":
-		b.send(ctx, chat, b.reasoningCommand(ctx, cmd.Args), e)
 	case "agent":
 		b.send(ctx, chat, b.agentCommand(cmd.Args), e)
 	case "web":

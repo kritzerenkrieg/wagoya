@@ -31,10 +31,6 @@ const imageFallbackNote = "\n\n[An image was attached, but your current model ca
 type orClient struct {
 	key, model, effort, url string
 	http                    *http.Client
-	// compat is G5: a plain OpenAI-compatible API, not OpenRouter. It gets
-	// reasoning_effort instead of OpenRouter's reasoning object, and none
-	// of OpenRouter's provider routing (P2, P3) or headers.
-	compat bool
 
 	costMu sync.Mutex
 	cost   float64 // USD reported by OpenRouter, summed over all requests (J6)
@@ -52,17 +48,6 @@ func (c *orClient) Cost() float64 {
 // server tools: web search and page reading are the bot's own tools (W1).
 func NewOpenRouter(key, model, effort string) Client {
 	return &orClient{key: key, model: model, effort: effort, url: openRouterURL,
-		http: &http.Client{Timeout: 3 * time.Minute}}
-}
-
-// NewOpenAICompat returns a client for any OpenAI-compatible chat completions
-// API (G5). baseURL is the API root, e.g. "https://api.abliteration.ai/v1".
-func NewOpenAICompat(baseURL, key, model, effort string) Client {
-	u := strings.TrimRight(baseURL, "/")
-	if !strings.HasSuffix(u, "/chat/completions") {
-		u += "/chat/completions"
-	}
-	return &orClient{key: key, model: model, effort: effort, url: u, compat: true,
 		http: &http.Client{Timeout: 3 * time.Minute}}
 }
 
@@ -104,8 +89,6 @@ type orRequest struct {
 	MaxToolCalls int            `json:"max_tool_calls,omitempty"`
 	Reasoning    map[string]any `json:"reasoning,omitempty"`
 	Provider     map[string]any `json:"provider,omitempty"` // P2, P3
-	// G5: OpenAI-style effort for compatible APIs; "none" turns thinking off.
-	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 
 // cheapestFirst is P3: OpenRouter tries this model's providers cheapest
@@ -157,8 +140,8 @@ type orHTTPError struct {
 
 func (e *orHTTPError) Error() string { return fmt.Sprintf("openrouter %d: %s", e.Status, e.Body) }
 
-// orEffort maps EFFORT to OpenRouter's reasoning effort values; "none"
-// turns reasoning off (OpenRouter and OpenAI-style APIs both take it).
+// orEffort maps an effort to OpenRouter's reasoning effort values; "none"
+// turns reasoning off.
 func orEffort(e string) string {
 	switch e {
 	case "none", "minimal", "low", "medium", "high":
@@ -167,16 +150,6 @@ func orEffort(e string) string {
 		return "high"
 	}
 	return "low"
-}
-
-// EffectiveEffort is the effort a provider's client really runs at for
-// effort e (L13, Y1), with the mapping the clients use: Claude's for
-// anthropic, OpenRouter's for openrouter and openai.
-func EffectiveEffort(provider, e string) string {
-	if provider == "anthropic" {
-		return claudeEffort(e)
-	}
-	return orEffort(e)
 }
 
 func (c *orClient) tools(tools []Tool) []any {
@@ -220,9 +193,6 @@ func (c *orClient) reply(ctx context.Context, system, prompt string, img *Image,
 		Reasoning: map[string]any{"effort": orEffort(c.effort), "exclude": true},
 		Provider:  cheapestFirst,
 	}
-	if c.compat { // G5
-		req.Reasoning, req.Provider, req.ReasoningEffort = nil, nil, orEffort(c.effort)
-	}
 	markupRetries := 0
 	for round := 0; ; round++ {
 		if len(tools) > 0 && round == maxToolRounds {
@@ -234,9 +204,7 @@ func (c *orClient) reply(ctx context.Context, system, prompt string, img *Image,
 		}
 		if round == 0 {
 			reportPromptTokens(ctx, resp.Usage.PromptTokens) // J5
-			if !c.compat {
-				req.Provider = stickTo(resp.Provider) // P2
-			}
+			req.Provider = stickTo(resp.Provider)            // P2
 		}
 		if len(resp.Choices) == 0 {
 			return "", errors.New("openrouter: no choices in response")
@@ -312,9 +280,7 @@ func (c *orClient) post(ctx context.Context, body orRequest) (*orResponse, error
 	}
 	hr.Header.Set("Authorization", "Bearer "+c.key)
 	hr.Header.Set("Content-Type", "application/json")
-	if !c.compat {
-		hr.Header.Set("X-Title", "wagoya")
-	}
+	hr.Header.Set("X-Title", "wagoya")
 	res, err := c.http.Do(hr)
 	if err != nil {
 		return nil, fmt.Errorf("openrouter: %w", err)

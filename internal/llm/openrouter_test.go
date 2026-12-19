@@ -219,32 +219,6 @@ func TestOpenRouterStats(t *testing.T) {
 	}
 }
 
-// G5: a compatible API gets reasoning_effort and none of OpenRouter's fields.
-func TestOpenAICompatRequest(t *testing.T) {
-	var got map[string]any
-	var hdr http.Header
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/chat/completions" {
-			t.Errorf("path %s", r.URL.Path)
-		}
-		hdr = r.Header
-		json.NewDecoder(r.Body).Decode(&got)
-		text("hi")(w, got)
-	}))
-	defer srv.Close()
-	c := NewOpenAICompat(srv.URL+"/v1/", "k", "m", "none")
-	out, err := c.Reply(context.Background(), "sys", "hello", nil, nil)
-	if err != nil || out != "hi" {
-		t.Fatalf("reply %q %v", out, err)
-	}
-	if got["reasoning_effort"] != "none" || got["reasoning"] != nil || got["provider"] != nil {
-		t.Fatalf("request fields: %v", got)
-	}
-	if hdr.Get("Authorization") != "Bearer k" || hdr.Get("X-Title") != "" {
-		t.Fatalf("headers: %v", hdr)
-	}
-}
-
 // capAt sets MaxCallTokens (W2: CONTEXT_TOKENS) for one test.
 func capAt(t *testing.T, n int) {
 	old := MaxCallTokens

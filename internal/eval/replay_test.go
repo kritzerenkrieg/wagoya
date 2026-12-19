@@ -36,9 +36,6 @@ func TestCuratorReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Provider != "openrouter" || cfg.OpenRouterKey == "" {
-		t.Skip("the replay needs OpenRouter")
-	}
 	maxWin := 12
 	fmt.Sscan(envOr("EVAL_REPLAY_WINDOWS", "12"), &maxWin)
 	windows := replayWindows(t, src, maxWin)

@@ -1932,25 +1932,12 @@ func TestGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	effort := config.DefaultEffort // Y1: the effort every provider starts at
-	client := func(model, effort string) llm.Client {
-		switch {
-		case cfg.Provider == "openrouter":
-			return llm.NewOpenRouter(cfg.OpenRouterKey, model, effort)
-		case cfg.Provider == "openai":
-			return llm.NewOpenAICompat(cfg.LLMBaseURL, cfg.LLMKey, model, effort)
-		case cfg.AnthropicAPIKey != "":
-			return llm.NewAPI(cfg.AnthropicAPIKey, model, effort)
-		}
-		return nil
-	}
+	effort := config.CuratorEffort // O10: the curator's effort
+	client := func(model, effort string) llm.Client { return llm.NewOpenRouter(cfg.OpenRouterKey, model, effort) }
 	// Experiments on reasoning: EVAL_CURATOR_EFFORT for the curator and flood
 	// check, EVAL_REPLY_EFFORT for replies; both default to Y1's effort.
 	curEffort, repEffort := envOr("EVAL_CURATOR_EFFORT", effort), envOr("EVAL_REPLY_EFFORT", effort)
 	c := client(cfg.Model, curEffort)
-	if c == nil {
-		t.Skip("the golden set needs an API provider")
-	}
 	// Experiments: replies on another model (curator and flood stay on
 	// MODEL), first tries only, replies dumped. Such runs never stamp.
 	replyModel, experiment := cfg.Model, curEffort != effort || repEffort != effort

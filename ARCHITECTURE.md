@@ -21,7 +21,7 @@ flowchart LR
         SDB[("session.db")]
     end
 
-    MODEL["Model provider<br/>one active, !provider (L13)"]
+    MODEL["OpenRouter<br/>Claude Code turns via the proxy, curator direct (O10)"]
 
     WA <--> WM
     WM --> GATE --> BUILD --> LLM --> PARSE --> PACE --> WM
@@ -304,7 +304,7 @@ Each triggered request runs in its own goroutine, serialised per chat.
 | Language | Go | A6 |
 | WhatsApp | `go.mau.fi/whatsmeow` | A2 |
 | SQLite | `modernc.org/sqlite` (pure Go, FTS5) | C4 |
-| LLM | `anthropic-sdk-go/v2` or `claude` CLI, `claude-haiku-5-5` (default), effort `medium` per provider, set with `!reasoning` (Y1) | A5, B6 |
+| LLM | OpenRouter only (O10): Claude Code turns through the local proxy, the curator through plain `net/http` (G2) at effort `medium` | O1, O3, O10 |
 | Process manager | systemd (`deploy/wagoya.service`, a template `deploy.sh` fills in with the VPS user and paths) | C1 |
 | Deploy | `deploy/deploy.sh`: cross-compile, resumable rsync, checked restart | C2 |
 
@@ -347,8 +347,6 @@ Every model call the bot makes, what it sends, and what it costs. Measured 2026-
 | Curator pass | `main.go` `curate` | curator (no web) | 16 unread messages in a chat (`curateEvery`), or 10 min quiet with any unread (`curateIdle`) | `save_fact`, `update_profile` (V1) | 2.05 avg | 9% ($0.0014 per pass) |
 | Flood check | `flood.go` `floodCheck` | curator | A non-owner's 10th message in 2 minutes (M1) | none | 1 | under 1% |
 | Embeddings | `main.go` `runEmbedder` | `EMBED_MODEL` | New or reworded facts, and every 10 min | — | — | not counted (fractions of a cent) |
-
-CLI mode (`CLAUDE_CODE_OAUTH_TOKEN`) has no custom tools: memory goes through hidden tags parsed from the reply (B12, D4) instead.
 
 ### Reply request, in send order (P4)
 

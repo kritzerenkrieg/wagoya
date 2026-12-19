@@ -153,7 +153,7 @@ flowchart LR
 - [ ] `/mute` and `/unmute` (M2). Done when: command and store tests cover mute, timed mute, unmute and listing; and live, a muted member's @mentions get no reply and don't appear in the agent's transcript.
 - [ ] `!` prefix, `!budget` and `!help` (L12). Done when: command tests cover the `!` prefix, `/reset` no longer parsing, `!budget` text and `!help` listing every command; and live, an owner's `!budget` and `!help` get replies and a non-owner's get none.
 - [x] `!provider` and per-provider model keys (L13, B9 digits only). Done when: config tests cover `DEFAULT_PROVIDER`, per-provider keys, ready providers and digit-only `WHITELIST`; command tests cover the list text; a bot test switches and refuses unknown or unset providers.
-- [ ] Live check of `!provider` (L13). Done when: on the VPS an owner's `!provider` lists the providers, `!provider anthropic` switches and the next reply comes from Claude, and a restart goes back to `DEFAULT_PROVIDER`.
+- [x] ~~ Live check of `!provider` (L13). Done when: on the VPS an owner's `!provider` lists the providers, `!provider anthropic` switches and the next reply comes from Claude, and a restart goes back to `DEFAULT_PROVIDER`. Dropped by O10.
 - [ ] Daily spend cap (M3). Done when: store tests cover spend per day, and live, the cost log shows a running daily total.
 - [ ] Cost tracking on the Anthropic API (M4). Done when: pricing tests cover the Haiku 5.5 short and long cards, cache reads and writes, web searches and the unknown-model fallback; and live on `PROVIDER=anthropic`, a reply logs a `cost` line with a running daily total.
 - [ ] A short reaction is not "nothing new" (M6). Done when: the golden cases "reacts to a recent photo on a bare tag", "says it can't see a photo it wasn't given" and "stays silent when a bot loop has nothing left to settle" pass, and live, a bare tag about something in the chat gets a reaction.
@@ -271,7 +271,8 @@ flowchart LR
 - [x] The `claudecode` provider, roles and `send_image` (O1, O4-O8). Done when: `TestGuestTurn`, `TestOwnerTurn`, `TestReadOutbox` and `TestClaudeCodeProvider` pass.
 - [ ] The guest sandbox on the VM (O5). Done when, as a guest: deleting `/etc/hosts` and reading wagoya's `.env` fail, a LAN scan is blocked, and a web question and a reminder work.
 - [ ] Live on the VM (O1, O7, O8). Done when the owner's DM runs a command as root with a status message, a guest image request comes back as a photo, and the curator still saves facts.
-- [ ] Cost check, then `DEFAULT_PROVIDER=claudecode`. Done when a day's average cost per reply is compared with v1's.
+- [ ] Cost check. Done when a day's average cost per reply on Claude Code turns is compared with v1's.
+- [x] One reply path: Claude Code on OpenRouter only; `!provider`, `!reasoning` and the other providers removed (O10). Done when: `TestRequired` passes and all tests pass without the Anthropic SDK.
 - [ ] Tag v2.0.0 (O9).
 
 ## Cycle: feature and maintenance
