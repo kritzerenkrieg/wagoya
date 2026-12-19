@@ -279,17 +279,12 @@ func (b *bot) agentCommand(args []string) string {
 		case running:
 			return "The agent is working on a task."
 		}
-		return "The agent is idle. !agent new starts a fresh conversation, !agent stop ends a running task."
+		return "The agent is idle. !agent new starts a fresh conversation; !stop ends a running task."
 	case args[0] == "new":
 		if err := b.agent.New(); err != nil {
 			return "Couldn't reset the agent: " + err.Error()
 		}
 		return "The agent's next task starts a fresh conversation (its files stay)."
-	case args[0] == "stop":
-		if b.agent.Stop() {
-			return "Stopping the agent's task."
-		}
-		return "The agent isn't running a task."
 	}
-	return "Usage: !agent, !agent new, !agent stop"
+	return "Usage: !agent, !agent new (!stop ends a task)"
 }

@@ -64,7 +64,7 @@ func (r *Runner) Busy() (running bool, waiting int) {
 	return running, int(r.waiting.Load())
 }
 
-// Stop ends the running task, if any (R4: !agent stop).
+// Stop ends the running task, if any (R4, O14: !stop).
 func (r *Runner) Stop() bool {
 	r.cmu.Lock()
 	defer r.cmu.Unlock()

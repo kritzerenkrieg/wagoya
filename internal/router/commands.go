@@ -95,7 +95,7 @@ const HelpText = "Owner commands:\n" +
 	"- !mute: list who is muted\n" +
 	"- !key: stored API keys (DM only; send !key for details)\n" +
 	"- !stop (or !abort): end the replies running in this chat and the agent's task\n" +
-	"- !agent [new|stop]: the agent's state; new starts a fresh conversation, stop ends a running task"
+	"- !agent [new]: the agent's state; new starts a fresh conversation"
 
 // WebBackendInfo is one backend in the !web list (W8).
 type WebBackendInfo struct {

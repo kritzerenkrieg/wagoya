@@ -112,8 +112,8 @@ func TestAgentCommand(t *testing.T) {
 	if out := b.agentCommand(nil); !strings.Contains(out, "idle") {
 		t.Fatalf("idle: %q", out)
 	}
-	if out := b.agentCommand([]string{"stop"}); !strings.Contains(out, "isn't running") {
-		t.Fatalf("stop idle: %q", out)
+	if out := b.agentCommand([]string{"stop"}); !strings.HasPrefix(out, "Usage") { // O14: dropped for !stop
+		t.Fatalf("stop: %q", out)
 	}
 	if out := b.agentCommand([]string{"new"}); !strings.Contains(out, "fresh") {
 		t.Fatalf("new: %q", out)
