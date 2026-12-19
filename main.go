@@ -491,8 +491,12 @@ func (b *bot) quoted(ctx context.Context, m *waE2E.Message) (name, text string, 
 }
 
 func (b *bot) onMessage(e *events.Message) {
-	ctx, cancel := context.WithTimeout(context.Background(), b.messageTimeout())
+	// O13: a message gets replyTimeout, except the owner's, which has no
+	// limit; the timer stops once the sender is known to be the owner.
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	deadline := time.AfterFunc(replyTimeout, cancel)
+	defer deadline.Stop()
 
 	chat := e.Info.Chat
 	if chat.Server == types.BroadcastServer || chat.Server == types.NewsletterServer {
@@ -510,6 +514,9 @@ func (b *bot) onMessage(e *events.Message) {
 	isGroup := chat.Server == types.GroupServer
 	lid, pn := b.identify(ctx, e.Info.Sender, e.Info.SenderAlt)
 	wl := b.allowed(lid, pn)
+	if wl {
+		deadline.Stop()
+	}
 	key := personKey(lid, pn)
 	if !wl && !e.Info.IsFromMe && b.isMuted(ctx, key) {
 		return // M2: muted or timed out (M1): not answered, stored or curated
@@ -729,6 +736,7 @@ func (b *bot) onMessage(e *events.Message) {
 			toolset = append(toolset, t)
 		}
 		progress = b.newTurnProgress(chat, e, line.Whitelisted && !isGroup) // O7
+		progress.owner = line.Whitelisted
 		// O4: the role is the requester's WhatsApp ID check, never a name.
 		ctx = claudecode.WithTurn(ctx, claudecode.Turn{Owner: line.Whitelisted, Progress: progress.step})
 	}
@@ -759,7 +767,11 @@ func (b *bot) onMessage(e *events.Message) {
 	if err != nil {
 		log.Printf("reply %s: %v", chatKey, err)
 		if !shown { // O13: a status message already says it failed
-			b.send(ctx, chat, turnFailure(err), e)
+			msg := turnFailure(err, 0, 0, "", wl)
+			if progress != nil {
+				msg = progress.failure(err)
+			}
+			b.send(b.cutCtx(), chat, msg, e)
 		}
 		return
 	}
@@ -1798,15 +1810,6 @@ func (b *bot) curatorLLM() llm.Client { return b.models.curator }
 // replyTimeout is how long one incoming message may take, model calls,
 // deep searches (W8) and the W5/W6 retry included (W9).
 const replyTimeout = 6 * time.Minute
-
-// messageTimeout is how long one message may take: the owner's turns can
-// run for AGENT_TIMEOUT (O13); a guest's turn has its own, shorter limit.
-func (b *bot) messageTimeout() time.Duration {
-	if t := b.cfg.AgentTimeout + time.Minute; t > replyTimeout {
-		return t
-	}
-	return replyTimeout
-}
 
 // webCommand runs !web (W8): with a backend's name it switches web_search to
 // it until the next restart; with none, or a wrong or unusable one, it lists

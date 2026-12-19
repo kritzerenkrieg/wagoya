@@ -3,13 +3,13 @@ package main
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"image"
 	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kritzerenkrieg/wagoya/internal/agent"
 	"github.com/kritzerenkrieg/wagoya/internal/claudecode"
@@ -63,13 +63,28 @@ func TestTurnSteps(t *testing.T) {
 	}
 }
 
-// O13: a turn out of steps says so; other failures don't blame Claude.
+// O13: a failure says what stopped the turn and what to do; only the
+// owner sees the raw cause.
 func TestTurnFailure(t *testing.T) {
-	limit := fmt.Errorf("%w (30 steps)", claudecode.ErrMaxTurns)
-	if !strings.Contains(turnFailure(limit), "step limit") {
-		t.Error("step limit message")
+	steps := &claudecode.LimitError{Kind: claudecode.ErrMaxTurns, Steps: 30}
+	m := turnFailure(steps, 148*time.Second, 12, "🔎 Searching the web", false)
+	for _, want := range []string{"30 steps", "2m28s", "Last step: Searching the web", "narrower"} {
+		if !strings.Contains(m, want) {
+			t.Errorf("step limit lacks %q: %s", want, m)
+		}
 	}
-	if m := turnFailure(errors.New("boom")); strings.Contains(m, "Claude") || strings.Contains(m, "step") {
-		t.Errorf("other failure: %q", m)
+	slow := &claudecode.LimitError{Kind: claudecode.ErrTimeLimit, Time: 330 * time.Second}
+	if m := turnFailure(slow, 330*time.Second, 7, "", false); !strings.Contains(m, "5m30s") || !strings.Contains(m, "7 steps") {
+		t.Errorf("time limit: %s", m)
+	}
+	if m := turnFailure(errors.New("claudecode: API Error: 403 today's spending cap is reached"), time.Second, 0, "", false); !strings.Contains(m, "spending cap") {
+		t.Errorf("cap: %s", m)
+	}
+	boom := errors.New("claudecode: exit status 1: /secret/path broke")
+	if m := turnFailure(boom, time.Minute, 3, "", false); strings.Contains(m, "/secret/path") || !strings.Contains(m, "1m0s") {
+		t.Errorf("guest sees the cause: %s", m)
+	}
+	if m := turnFailure(boom, time.Minute, 3, "", true); !strings.Contains(m, "Cause: exit status 1: /secret/path broke") || !strings.Contains(m, "3 steps") {
+		t.Errorf("owner cause: %s", m)
 	}
 }

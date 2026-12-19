@@ -65,7 +65,8 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.OverLimit != nil && p.OverLimit() {
-		fail(w, http.StatusTooManyRequests, "rate_limit_error", "today's spending cap is reached")
+		// 403, not 429: Claude Code retries a 429 for minutes (O13).
+		fail(w, http.StatusForbidden, "permission_error", "today's spending cap is reached")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))

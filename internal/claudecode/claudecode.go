@@ -30,13 +30,34 @@ type Role struct {
 	Command []string // the launcher, e.g. sudo -n -u wagoya-guest /usr/local/bin/wagoya-guest-run
 	Dir     string   // turn settings files, readable by this role's user only
 	Outbox  string   // where the turn saves files for send_image (O8)
-	// O13: the role's own limits; zero uses the client's.
-	MaxTurns int
-	Timeout  time.Duration
+	// O13: the role's own limits; zero uses the client's. Unlimited (the
+	// owner) means no step or time limit at all.
+	MaxTurns  int
+	Timeout   time.Duration
+	Unlimited bool
 }
 
 // ErrMaxTurns is a turn that used all its model rounds before answering (O13).
 var ErrMaxTurns = errors.New("hit the step limit")
+
+// ErrTimeLimit is a turn that ran out of time (O13).
+var ErrTimeLimit = errors.New("hit the time limit")
+
+// LimitError says which limit a turn hit and what it was (O13).
+type LimitError struct {
+	Kind  error // ErrMaxTurns or ErrTimeLimit
+	Steps int
+	Time  time.Duration
+}
+
+func (e *LimitError) Error() string {
+	if e.Kind == ErrTimeLimit {
+		return fmt.Sprintf("%v (%s)", e.Kind, e.Time)
+	}
+	return fmt.Sprintf("%v (%d steps)", e.Kind, e.Steps)
+}
+
+func (e *LimitError) Unwrap() error { return e.Kind }
 
 // Client runs reply turns.
 type Client struct {
@@ -108,7 +129,14 @@ func (c *Client) Reply(ctx context.Context, system, prompt string, img *llm.Imag
 	if role.Timeout > 0 {
 		timeout = role.Timeout
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ttl := timeout + time.Minute
+	var cancel context.CancelFunc
+	if role.Unlimited { // O13: the owner's turns run until they finish
+		ctx, cancel = context.WithCancel(ctx)
+		ttl = 7 * 24 * time.Hour // the token is released when the turn ends
+	} else {
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+	}
 	defer cancel()
 	// O13: which tools the turn used, for the log.
 	used := map[string]int{}
@@ -137,7 +165,7 @@ func (c *Client) Reply(ctx context.Context, system, prompt string, img *llm.Imag
 		log.Printf("turn (%s): %s, tools %s", who, time.Since(start).Round(time.Second), strings.Join(parts, " "))
 	}()
 
-	token, release := c.Turns.Register(tools, timeout+time.Minute)
+	token, release := c.Turns.Register(tools, ttl)
 	defer release()
 	defer func() { llm.AddStats(ctx, c.Turns.Stats(token)) }() // before release
 
@@ -165,10 +193,12 @@ func (c *Client) Reply(ctx context.Context, system, prompt string, img *llm.Imag
 	args := append([]string{}, role.Command[1:]...)
 	args = append(args, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--dangerously-skip-permissions", "--no-session-persistence",
-		"--max-turns", strconv.Itoa(maxTurns),
 		"--settings", settings,
 		"--strict-mcp-config", "--mcp-config", mcpFile, // O12: files, not arguments
 		"--append-system-prompt-file", sysFile)
+	if !role.Unlimited {
+		args = append(args, "--max-turns", strconv.Itoa(maxTurns))
+	}
 	if c.Model != "" {
 		args = append(args, "--model", c.Model)
 	}
@@ -178,7 +208,9 @@ func (c *Client) Reply(ctx context.Context, system, prompt string, img *llm.Imag
 	text := strings.TrimSpace(res.Result)
 	switch {
 	case ok && res.Subtype == "error_max_turns":
-		return "", fmt.Errorf("%w (%d steps)", ErrMaxTurns, maxTurns)
+		return "", &LimitError{Kind: ErrMaxTurns, Steps: maxTurns}
+	case !role.Unlimited && errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return "", &LimitError{Kind: ErrTimeLimit, Time: timeout}
 	case ok && res.IsError:
 		if text == "" {
 			text = res.Subtype

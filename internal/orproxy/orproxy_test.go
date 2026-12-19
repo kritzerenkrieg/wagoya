@@ -95,7 +95,7 @@ func TestProxyRefuses(t *testing.T) {
 		t.Fatalf("other path: %d", resp.StatusCode)
 	}
 	capped, _, tok2 := setup(t, up, true)
-	if resp := post(t, capped.URL+"/v1/messages", tok2, `{}`); resp.StatusCode != http.StatusTooManyRequests {
+	if resp := post(t, capped.URL+"/v1/messages", tok2, `{}`); resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("over the cap: %d", resp.StatusCode)
 	}
 	if called {

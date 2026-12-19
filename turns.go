@@ -98,9 +98,10 @@ func (b *bot) startClaudeCode(ctx context.Context) error {
 	b.turns = reg
 	b.outbox = map[bool]string{true: cfg.AgentOutbox, false: cfg.GuestOutbox}
 	ccReply = &claudecode.Client{
-		// O13: the owner's turns get the agent's budget; a guest's, the reply's.
+		// O13: the owner's turns have no step or time limit; a guest's
+		// keep the reply limits.
 		Owner: claudecode.Role{Command: cfg.AgentCommand, Dir: filepath.Join(run, "owner"), Outbox: cfg.AgentOutbox,
-			MaxTurns: cfg.AgentMaxTurns, Timeout: cfg.AgentTimeout},
+			Unlimited: true},
 		Guest:    claudecode.Role{Guest: true, Command: cfg.GuestCommand, Dir: filepath.Join(run, "guest"), Outbox: cfg.GuestOutbox},
 		Model:    cfg.AgentModel,
 		MaxTurns: cfg.ReplyMaxTurns,
@@ -135,6 +136,7 @@ type turnProgress struct {
 	chat   types.JID
 	e      *events.Message
 	detail bool // the owner's DM; elsewhere steps are generic
+	owner  bool // the owner asked: failures show their cause (O13)
 	start  time.Time
 	mu     sync.Mutex
 	st     *agentStatus
@@ -206,19 +208,55 @@ func (p *turnProgress) finish(err error) (shown bool) {
 		return false
 	}
 	final := agentFinal(err, time.Since(p.start), steps)
-	if errors.Is(err, claudecode.ErrMaxTurns) {
-		final = fmt.Sprintf("⚠️ Stopped at the step limit after %s, %d steps", time.Since(p.start).Round(time.Second), steps)
+	if err != nil {
+		final = p.failure(err)
 	}
 	st.finish(final)
 	return true
 }
 
-// turnFailure is the message for a failed turn that had no status (O13).
-func turnFailure(err error) string {
-	if errors.Is(err, claudecode.ErrMaxTurns) {
-		return "I hit my step limit before finishing. Ask again with a narrower request, or say \"continue\"."
+// failure explains a failed turn (O13): what stopped it, after how long and
+// how many steps, the last step, and what to do. Only the owner sees the
+// raw cause, which can name paths or services.
+func (p *turnProgress) failure(err error) string {
+	p.mu.Lock()
+	steps, last := p.steps, p.last
+	p.mu.Unlock()
+	return turnFailure(err, time.Since(p.start), steps, last, p.owner)
+}
+
+func turnFailure(err error, took time.Duration, steps int, last string, owner bool) string {
+	t := took.Round(time.Second)
+	where := ""
+	if last != "" {
+		where = "\nLast step: " + strings.TrimSpace(strings.TrimLeft(last, "⏳🔎📖🖼️🤖⚙️ "))
 	}
-	return "Sorry, that didn't work. Try again in a bit."
+	var lim *claudecode.LimitError
+	msg := err.Error()
+	switch {
+	case errors.As(err, &lim) && lim.Kind == claudecode.ErrMaxTurns:
+		return fmt.Sprintf("⚠️ Stopped: I used all %d steps one message gets (%s) before I could answer.%s\nAsk something narrower, one thing at a time. Each message starts over, so \"continue\" won't pick this up.", lim.Steps, t, where)
+	case errors.As(err, &lim) && lim.Kind == claudecode.ErrTimeLimit:
+		return fmt.Sprintf("⚠️ Stopped: this ran past the %s one message gets, after %s.%s\nAsk something narrower, one thing at a time. Each message starts over.", lim.Time.Round(time.Second), stepCount(steps), where)
+	case strings.Contains(msg, "spending cap"):
+		return "⚠️ I can't answer right now: today's spending cap is reached. Replies work again tomorrow."
+	case errors.Is(err, context.Canceled):
+		return fmt.Sprintf("⚠️ Stopped after %s: I was restarting. Send it again.", t)
+	case owner:
+		cause := strings.TrimPrefix(msg, "claudecode: ")
+		if len(cause) > 300 {
+			cause = cause[:300] + "…"
+		}
+		return fmt.Sprintf("❌ Failed after %s, %s.%s\nCause: %s", t, stepCount(steps), where, cause)
+	}
+	return fmt.Sprintf("❌ Something broke on my side after %s, so I have no answer. The owner can see why in the log. Try again in a bit.", t)
+}
+
+func stepCount(n int) string {
+	if n == 1 {
+		return "1 step"
+	}
+	return fmt.Sprintf("%d steps", n)
 }
 
 // maxImageBytes is the largest image send_image sends.
