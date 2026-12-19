@@ -20,7 +20,11 @@ const fake = `#!/bin/sh
 d=$(dirname "$0")
 printf '%s\n' "$@" > "$d/args"
 cat > "$d/stdin"
-while [ $# -gt 0 ]; do [ "$1" = --settings ] && { cp "$2" "$d/settings"; stat -c %a "$2" > "$d/mode"; }; shift; done
+while [ $# -gt 0 ]; do
+  [ "$1" = --settings ] && { cp "$2" "$d/settings"; stat -c %a "$2" > "$d/mode"; }
+  case "$1" in --mcp-config|--append-system-prompt-file) cat "$2" >> "$d/files"; stat -c %a "$2" >> "$d/fmodes";; esac
+  shift
+done
 echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}'
 echo '{"type":"result","subtype":"success","is_error":false,"result":"hello there","session_id":"s1","num_turns":2}'
 `
@@ -81,6 +85,13 @@ func TestGuestTurn(t *testing.T) {
 		t.Fatalf("reply %q %v", out, err)
 	}
 	args := read(t, filepath.Join(dir, "args"))
+	if strings.Contains(args, "SYSTEM") || strings.Contains(args, "imagegen") {
+		t.Error("the prompt or MCP config is on the command line (O12)")
+	}
+	if m := strings.Fields(read(t, filepath.Join(dir, "fmodes"))); len(m) != 2 || m[0] != "640" || m[1] != "640" {
+		t.Errorf("prompt and MCP file modes %v", m)
+	}
+	args += read(t, filepath.Join(dir, "files"))
 	for _, want := range []string{"--tools\nBash,Read,Glob,Grep,TodoWrite\n", "--no-session-persistence", "--model\nm1\n", "--max-turns\n9\n", "# This turn: a guest", "/guest/out", "SYSTEM", `"imagegen"`, `"wagoya":{"args":["mcp"],"command":"/opt/wagoya"}`} {
 		if !strings.Contains(args, want) {
 			t.Errorf("args lack %q", want)
@@ -117,7 +128,7 @@ func TestOwnerTurn(t *testing.T) {
 	if _, err := c.Reply(WithTurn(context.Background(), Turn{Owner: true}), "S", "p", nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	args := read(t, filepath.Join(dir, "args"))
+	args := read(t, filepath.Join(dir, "args")) + read(t, filepath.Join(dir, "files"))
 	if !strings.Contains(args, "--disallowedTools\nWebSearch\nWebFetch\n") || strings.Contains(args, "--tools\n") ||
 		!strings.Contains(args, "ownertool") || strings.Contains(args, "imagegen") || !strings.Contains(args, "# This turn: the owner") {
 		t.Fatalf("owner args:\n%s", args)
@@ -126,7 +137,7 @@ func TestOwnerTurn(t *testing.T) {
 	if _, err := c.Reply(context.Background(), "S", "p", nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(read(t, filepath.Join(dir, "args")), "# This turn: a guest") {
+	if !strings.Contains(read(t, filepath.Join(dir, "files")), "# This turn: a guest") {
 		t.Fatal("an unmarked turn ran as the owner")
 	}
 }

@@ -154,12 +154,9 @@ func (r *Runner) once(ctx context.Context, task, session string, progress Progre
 	}
 	args := append([]string{}, r.Command[1:]...)
 	args = append(args, "-p", "--output-format", "stream-json", "--verbose",
-		"--dangerously-skip-permissions", "--max-turns", strconv.Itoa(r.MaxTurns),
-		"--append-system-prompt", system)
-	if custom.MCP != "" {
-		args = append(args, "--mcp-config", custom.MCP)
-	}
+		"--dangerously-skip-permissions", "--max-turns", strconv.Itoa(r.MaxTurns))
 	var stats func() llm.Stats
+	dir := ""
 	if r.Turn != nil {
 		t, err := r.Turn()
 		if err != nil {
@@ -168,7 +165,31 @@ func (r *Runner) once(ctx context.Context, task, session string, progress Progre
 		defer t.Release()
 		defer os.Remove(t.Settings)
 		args = append(args, "--settings", t.Settings)
-		stats = t.Stats
+		stats, dir = t.Stats, t.Dir
+	}
+	// O12: with a turn folder, the prompt and MCP config go in private
+	// files, off the command line and out of sudo's log.
+	if dir != "" {
+		sf, err := WriteTurnFile(dir, "system-*.md", []byte(system))
+		if err != nil {
+			return Result{}, err
+		}
+		defer os.Remove(sf)
+		args = append(args, "--append-system-prompt-file", sf)
+	} else {
+		args = append(args, "--append-system-prompt", system)
+	}
+	if custom.MCP != "" {
+		if dir != "" {
+			mf, err := WriteTurnFile(dir, "mcp-*.json", []byte(custom.MCP))
+			if err != nil {
+				return Result{}, err
+			}
+			defer os.Remove(mf)
+			args = append(args, "--mcp-config", mf)
+		} else {
+			args = append(args, "--mcp-config", custom.MCP)
+		}
 	}
 	if r.Model != "" {
 		args = append(args, "--model", r.Model)

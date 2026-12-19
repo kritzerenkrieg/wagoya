@@ -110,13 +110,23 @@ func (c *Client) Reply(ctx context.Context, system, prompt string, img *llm.Imag
 	if custom.Prompt != "" {
 		sys += "\n\n" + custom.Prompt
 	}
+	sysFile, err := agent.WriteTurnFile(role.Dir, "system-*.md", []byte(sys))
+	if err != nil {
+		return "", fmt.Errorf("claudecode: %w", err)
+	}
+	defer os.Remove(sysFile)
+	mcpFile, err := agent.WriteTurnFile(role.Dir, "mcp-*.json", []byte(c.mcpConfig(custom.MCP)))
+	if err != nil {
+		return "", fmt.Errorf("claudecode: %w", err)
+	}
+	defer os.Remove(mcpFile)
 	args := append([]string{}, role.Command[1:]...)
 	args = append(args, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--dangerously-skip-permissions", "--no-session-persistence",
 		"--max-turns", strconv.Itoa(c.MaxTurns),
 		"--settings", settings,
-		"--strict-mcp-config", "--mcp-config", c.mcpConfig(custom.MCP),
-		"--append-system-prompt", sys)
+		"--strict-mcp-config", "--mcp-config", mcpFile, // O12: files, not arguments
+		"--append-system-prompt-file", sysFile)
 	if c.Model != "" {
 		args = append(args, "--model", c.Model)
 	}

@@ -115,7 +115,7 @@ func (b *bot) startClaudeCode(ctx context.Context) error {
 			release()
 			return agent.TaskTurn{}, err
 		}
-		return agent.TaskTurn{Settings: s, Stats: func() llm.Stats { return reg.Stats(tok) }, Release: release}, nil
+		return agent.TaskTurn{Dir: filepath.Join(run, "owner"), Settings: s, Stats: func() llm.Stats { return reg.Stats(tok) }, Release: release}, nil
 	}
 	log.Printf("claudecode: replies are Claude Code turns (owner %s, guests %s), model %s via %s (O1-O5)",
 		cfg.AgentCommand[len(cfg.AgentCommand)-1], cfg.GuestCommand[len(cfg.GuestCommand)-1], cfg.AgentModel, proxyURL)

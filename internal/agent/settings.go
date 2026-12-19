@@ -38,17 +38,24 @@ func TurnEnv(proxyURL, socket, model, token string) map[string]string {
 // can read the token. The token never goes on a command line.
 func WriteSettings(dir string, env map[string]string) (string, error) {
 	b, _ := json.Marshal(map[string]any{"env": env})
-	f, err := os.CreateTemp(dir, "turn-*.json")
+	return WriteTurnFile(dir, "turn-*.json", b)
+}
+
+// WriteTurnFile writes one of a run's private files (O3, O12): settings,
+// the system prompt or the MCP config, which may hold keys, so none of them
+// go on the command line, where the process list and sudo's log see them.
+func WriteTurnFile(dir, pattern string, data []byte) (string, error) {
+	f, err := os.CreateTemp(dir, pattern)
 	if err != nil {
-		return "", fmt.Errorf("settings: %w", err)
+		return "", fmt.Errorf("turn file: %w", err)
 	}
 	defer f.Close()
 	if err := f.Chmod(0o640); err == nil {
-		_, err = f.Write(b)
+		_, err = f.Write(data)
 	}
 	if err != nil {
 		os.Remove(f.Name())
-		return "", fmt.Errorf("settings: %w", err)
+		return "", fmt.Errorf("turn file: %w", err)
 	}
 	return filepath.Abs(f.Name())
 }
@@ -56,6 +63,7 @@ func WriteSettings(dir string, env map[string]string) (string, error) {
 // TaskTurn is a task's turn under wagoya's proxy (O3): its settings file,
 // what it has cost so far, and the release that ends it.
 type TaskTurn struct {
+	Dir      string // where the run's other private files go
 	Settings string
 	Stats    func() llm.Stats
 	Release  func()
