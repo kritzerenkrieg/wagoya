@@ -37,6 +37,7 @@ type agentRequest struct {
 	qName   string
 	qText   string
 	group   bool
+	label   string       // AA1: shown while a scheduled task runs, instead of "Working on it"
 	started *atomic.Bool // R8: set when this reply started a task; its own text is then not sent
 }
 
@@ -110,6 +111,9 @@ func (b *bot) agentTool(r agentRequest) llm.Tool {
 func (b *bot) runAgent(r agentRequest, task string) {
 	ctx := b.cutCtx()
 	first := "⏳ Working on it"
+	if r.label != "" {
+		first = "⏳ " + r.label
+	}
 	if running, _ := b.agent.Busy(); running {
 		first = "⏳ Waiting for the previous task"
 	}
@@ -277,9 +281,9 @@ func (b *bot) agentCommand(args []string) string {
 		case running && waiting > 0:
 			return fmt.Sprintf("The agent is working on a task; %d more waiting.", waiting)
 		case running:
-			return "The agent is working on a task."
+			return "The agent is working on a task." + b.scheduleText()
 		}
-		return "The agent is idle. !agent new starts a fresh conversation; !stop ends a running task."
+		return "The agent is idle. !agent new starts a fresh conversation; !stop ends a running task." + b.scheduleText()
 	case args[0] == "new":
 		if err := b.agent.New(); err != nil {
 			return "Couldn't reset the agent: " + err.Error()

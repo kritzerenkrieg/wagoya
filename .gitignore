@@ -18,5 +18,6 @@ data/
 # The agent's per-install customizations (R9): only the layout is tracked
 /customs/*/*
 !/customs/*/.gitkeep
+/customs/schedule.json
 # Claude Code turns' socket and settings files (O2, O3)
 /run/

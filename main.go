@@ -57,6 +57,8 @@ type bot struct {
 	mcp     []llm.Tool // I1: MCP tools, offered only to whitelisted requesters (I2)
 	// R1, R2: the owner's agent (nil when off) and OpenRouter's key-usage URL (R5).
 	agent       *agent.Runner
+	schedNote   string                     // AA1: the last logged schedule problems (scheduler only)
+	startAgent  func(agentRequest, string) // AA1: stands in for runAgent in tests
 	agentKeyURL string
 	// O1-O3, O8: set when the claudecode provider is ready.
 	turns    *control.Registry
@@ -1363,6 +1365,7 @@ func (b *bot) runScheduler() {
 		}
 		b.runDue(time.Now(), oneOffGrace, repeatGrace)
 		b.runTaskReminders(time.Now()) // U3
+		b.runAgentSchedule(time.Now()) // AA1
 		<-b.schedBusy
 		select {
 		case <-time.After(tick):

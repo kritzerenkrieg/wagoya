@@ -278,6 +278,14 @@ flowchart LR
 - [x] `!stop` and `!abort` (O14). Done when: `TestStopTurns` and `TestStopCommand` pass.
 - [x] Tag v2.0.0 (O9).
 
+## Phase AA: Scheduled agent tasks
+
+**Goal:** the owner's agent does a task every day at a set time without being asked.
+**Exit:** a week in which a daily task runs once each day and its answer reaches the owner's DM.
+
+- [x] Daily tasks from `customs/schedule.json` (AA1). Done when: `TestLoadSchedule`, `TestSchedAction` and `TestRunAgentSchedule` pass.
+- [ ] Live check (AA1). Done when: the Phase AA exit check passes.
+
 ## Cycle: feature and maintenance
 
 **Feature turn**
