@@ -10,6 +10,7 @@ import (
 func TestParseCommand(t *testing.T) {
 	for in, want := range map[string]string{
 		"!reset":                     "reset|",
+		"!persona":                   "persona|",
 		"  !RESET  ":                 "reset|",
 		"@Bot !reset":                "reset|",
 		"!key":                       "key|",
@@ -81,7 +82,7 @@ func TestBudgetText(t *testing.T) {
 
 // L12: !help lists every command, all with the "!" prefix.
 func TestHelpText(t *testing.T) {
-	for _, c := range []string{"!help", "!budget", "!reset", "!mute", "!unmute", "!key"} {
+	for _, c := range []string{"!help", "!budget", "!reset", "!mute", "!unmute", "!key", "!persona"} {
 		if !strings.Contains(HelpText, c) {
 			t.Errorf("help misses %s", c)
 		}
@@ -146,5 +147,19 @@ func TestStopCommand(t *testing.T) {
 		if c, ok := ParseCommand(in); !ok || c.Name != "stop" {
 			t.Errorf("%q -> %+v %v", in, c, ok)
 		}
+	}
+}
+
+// AB1: !persona shows the stored persona exactly as it is, nothing added.
+func TestPersonaText(t *testing.T) {
+	if got := PersonaText(""); got != "No persona is set." {
+		t.Fatalf("empty: %q", got)
+	}
+	if got := PersonaText("  \n\t"); got != "No persona is set." {
+		t.Fatalf("blank: %q", got)
+	}
+	raw := "Rin, assistant.\n- *bold* stays\n- `code` stays  "
+	if got := PersonaText(raw); got != raw {
+		t.Fatalf("raw changed: %q", got)
 	}
 }

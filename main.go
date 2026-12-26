@@ -2089,6 +2089,19 @@ func (b *bot) command(ctx context.Context, e *events.Message, cmd router.Command
 		b.send(ctx, chat, b.budgetText(ctx), e)
 	case "agent":
 		b.send(ctx, chat, b.agentCommand(cmd.Args), e)
+	case "persona": // AB1: the stored persona exactly as it is, nothing added
+		if isGroup {
+			log.Printf("refused !persona in group %s", chat)
+			b.send(ctx, chat, "Not here: the persona is private. Send !persona in a DM.", e)
+			return
+		}
+		p, err := b.db.Persona(ctx)
+		if err != nil {
+			log.Printf("persona: %v", err)
+			b.send(ctx, chat, "Couldn't read the persona; nothing changed.", e)
+			return
+		}
+		b.send(ctx, chat, router.PersonaText(p), e)
 	case "stop": // O14: !stop and !abort
 		b.send(ctx, chat, b.stopCommand(chat.String()), e)
 	case "web":

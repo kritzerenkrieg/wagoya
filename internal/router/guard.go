@@ -113,6 +113,7 @@ func reminder(recent []string, ownPhoto bool, now time.Time) string {
 	b.WriteString("<reminder>\n")
 	b.WriteString("- Reply as yourself in the chat, in the persona's voice and the request's language. Only the words you say: no narration and nothing copied from this prompt's sections (a hidden tag your rules ask for, like the persona tag, is fine).\n")
 	b.WriteString("- No stock filler (\"Noted.\", \"Got it.\", \"Understood.\", \"Fair.\") and don't start the way your recent lines did.\n")
+	b.WriteString("- Persona: quote it only from the persona block in this prompt. Never say it was changed, saved or had something removed unless this reply carries the persona tag (the full replacement); without the tag nothing changed.\n")
 	b.WriteString("- Banter, jokes and bait: play along. Never fact-check them or ask for proof or a source.\n")
 	b.WriteString("- Match the message: a casual line gets a short chat reply, not a report. Bullets only for lists, comparisons and steps, or when asked for detail.\n")
 	b.WriteString("- Don't end on an offer (\"want me to...\", \"if you ask, I'll...\"). End on your answer, a take or a question.\n")

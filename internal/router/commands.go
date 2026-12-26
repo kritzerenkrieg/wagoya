@@ -15,7 +15,7 @@ type Command struct {
 	Args []string // the words after the name
 }
 
-// ParseCommand recognizes !key, !reset, !mute, !unmute, !budget, !web, !time and !help as the
+// ParseCommand recognizes !key, !reset, !mute, !unmute, !budget, !web, !time, !agent, !persona and !help as the
 // first word, after any leading @mentions ("@<BOT_NAME> !reset"). ok is false for
 // anything else, "/reset" included (L12).
 func ParseCommand(text string) (Command, bool) {
@@ -27,7 +27,7 @@ func ParseCommand(text string) (Command, bool) {
 		return Command{}, false
 	}
 	switch name := strings.ToLower(words[0]); name {
-	case "!key", "!reset", "!mute", "!unmute", "!budget", "!web", "!time", "!agent", "!help", "!stop":
+	case "!key", "!reset", "!mute", "!unmute", "!budget", "!web", "!time", "!agent", "!persona", "!help", "!stop":
 		return Command{Name: name[1:], Args: words[1:]}, true
 	case "!abort": // O14: the same as !stop
 		return Command{Name: "stop", Args: words[1:]}, true
@@ -95,7 +95,17 @@ const HelpText = "Owner commands:\n" +
 	"- !mute: list who is muted\n" +
 	"- !key: stored API keys (DM only; send !key for details)\n" +
 	"- !stop (or !abort): end the replies running in this chat and the agent's task\n" +
-	"- !agent [new]: the agent's state; new starts a fresh conversation"
+	"- !agent [new]: the agent's state; new starts a fresh conversation\n" +
+	"- !persona: the current persona, raw (DM only)"
+
+// PersonaText is the !persona reply (AB1): the stored persona exactly as it is,
+// with nothing added, or a note when none is set.
+func PersonaText(persona string) string {
+	if strings.TrimSpace(persona) == "" {
+		return "No persona is set."
+	}
+	return persona
+}
 
 // WebBackendInfo is one backend in the !web list (W8).
 type WebBackendInfo struct {

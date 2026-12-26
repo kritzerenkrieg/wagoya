@@ -286,6 +286,15 @@ flowchart LR
 - [x] Daily tasks from `customs/schedule.json` (AA1). Done when: `TestLoadSchedule`, `TestSchedAction` and `TestRunAgentSchedule` pass.
 - [ ] Live check (AA1). Done when: the Phase AA exit check passes.
 
+## Phase AB: Persona, honestly
+
+**Goal:** the owner can read the live persona, and the bot never claims a persona change it didn't make.
+**Exit:** `!persona` in the owner's DM returns the stored text byte for byte, and a week with no reply claiming a persona edit the stored persona doesn't have.
+
+- [x] `!persona` (AB1). Done when: `TestPersonaText` and `TestParseCommand` pass, `!help` lists it, and it refuses in a group.
+- [x] Persona read, write and delete rule (AB2). Done when: `TestPersonaRule` passes and `go test ./...` passes.
+- [ ] Live check (AB1, AB2). Done when: the Phase AB exit check passes.
+
 ## Cycle: feature and maintenance
 
 **Feature turn**
