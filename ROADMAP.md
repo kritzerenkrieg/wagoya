@@ -286,6 +286,41 @@ flowchart LR
 - [x] Daily tasks from `customs/schedule.json` (AA1). Done when: `TestLoadSchedule`, `TestSchedAction` and `TestRunAgentSchedule` pass.
 - [ ] Live check (AA1). Done when: the Phase AA exit check passes.
 
+## Phase AB: Persona, honestly
+
+**Goal:** the owner can read the live persona, and the bot never claims a persona change it didn't make.
+**Exit:** `!persona` in the owner's DM returns the stored text byte for byte, and a week with no reply claiming a persona edit the stored persona doesn't have.
+
+- [x] `!persona` (AB1). Done when: `TestPersonaText` and `TestParseCommand` pass, `!help` lists it, and it refuses in a group.
+- [x] Persona read, write and delete rule (AB2). Done when: `TestPersonaRule` passes and `go test ./...` passes.
+- [ ] Live check (AB1, AB2). Done when: the Phase AB exit check passes.
+
+## Phase AC: Facts that stay true
+
+**Goal:** the facts table holds only facts that are true, with repeats rewritten into one, and no history of rows a rewrite absorbed.
+**Exit:** after a pass, a person's facts hold no pair that says the same thing, every fact a rewrite absorbed is gone from the table, and `data/backup/` has the copy taken before it.
+
+- [x] `!compact` and `wagoya compact`, the fact compaction pass (AC1). Done when: `TestCompactFacts`, `TestCompactFactsIgnoresOtherPeople`, `TestCompactFactsIntoExistingText`, `TestPeopleWithFacts`, `TestBackup`, `TestParseFactCompact`, `TestParseFactCompactRejects`, `TestCompactFactsPass`, `TestCompactFactsNothingToDo` and `TestCompactBatches` pass, `!help` lists it, and it refuses in a group.
+- [ ] Live check (AC1). Done when: a pass on the live database reports its rewrites and deletions, the report names the copy, and `search_facts` still finds what people asked about.
+
+## Phase AD: Facts worth keeping
+
+**Goal:** the knowledge base holds what is worth knowing about a person and nothing about the assistant's configuration, a pass reads counts rather than every fact, and a fold leaves no rows behind.
+**Exit:** a week with no persona, command or wagoya fact saved; a curator pass whose prompt carries no fact text; and after a fold, the profile holds what its facts said and those rows are gone from the table.
+
+- [x] One worth-it test (AD1). Done when: `TestCuratorWorthItTest` passes and both curator prompts and `save_fact` state it.
+- [x] Curator sees counts (AD2). Done when: `TestCuratorPromptAndParse` and `TestProfilePromptAndParse` pass with counts, and `go test ./...` passes.
+- [x] Folded facts deleted (AD3). Done when: `TestFoldFacts` and `TestFoldPerson` pass with rows deleted, and a fold takes a database copy first.
+- [ ] Live check (AD1-AD3). Done when: a curator pass on the live database saves nothing about the assistant, and a fold logs its copy.
+
+## Phase AE: Worth keeping, tightened
+
+**Goal:** the same worth-it test refuses noise of every kind, not only configuration, and a fold runs every 30 foldable facts.
+**Exit:** both curator prompts and `save_fact` state the generic test, and a 30th foldable fact triggers a fold.
+
+- [x] One refusal for any noise (AE1). Done when: `TestCuratorWorthItTest` passes on both curator prompts and `save_fact` states the same test.
+- [x] Fold every 30 facts (AE2). Done when: `TestFoldThreshold` passes and `go test ./...` passes.
+
 ## Cycle: feature and maintenance
 
 **Feature turn**

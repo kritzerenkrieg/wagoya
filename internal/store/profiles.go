@@ -112,7 +112,8 @@ func mergeProfile(ctx context.Context, tx *sql.Tx, from, to string) error {
 	return err
 }
 
-// FoldReason marks facts folded into their person's profile (V3).
+// FoldReason used to mark facts folded into their person's profile (V3);
+// folded facts are now deleted (AD3), so it is only read in old rows.
 const FoldReason = "folded into profile"
 
 // keepLabels are fact labels that stay facts when a profile is folded (V3):
@@ -197,9 +198,11 @@ func (s *Store) FoldCandidates(ctx context.Context, keys []string, min int) ([]s
 	return out, nil
 }
 
-// RetireFacts invalidates still-valid facts by id in one transaction, with
-// reason (V3: folded facts stay as history). It returns how many it retired.
-func (s *Store) RetireFacts(ctx context.Context, ids []int64, reason string) (int, error) {
+// DropFacts deletes still-valid facts by id in one transaction (AD3: a fact
+// folded into a profile is gone, not kept as history; the profile is the
+// only copy, which is why the bot copies the database before a fold). Their
+// vectors go with them, by trigger. It returns how many it dropped.
+func (s *Store) DropFacts(ctx context.Context, ids []int64) (int, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -207,8 +210,7 @@ func (s *Store) RetireFacts(ctx context.Context, ids []int64, reason string) (in
 	defer tx.Rollback()
 	n := 0
 	for _, id := range ids {
-		res, err := tx.ExecContext(ctx, `UPDATE person_facts SET invalid_at = ?, invalid_reason = ? WHERE id = ? AND invalid_at IS NULL`,
-			s.now().Unix(), reason, id)
+		res, err := tx.ExecContext(ctx, `DELETE FROM person_facts WHERE id = ? AND invalid_at IS NULL`, id)
 		if err != nil {
 			return 0, err
 		}
