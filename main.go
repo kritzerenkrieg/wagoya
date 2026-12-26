@@ -1932,9 +1932,11 @@ func (b *bot) curate(chat string, lines []router.Line) {
 	for h := range handles {
 		keys = append(keys, handles[h])
 	}
-	facts, err := b.db.PersonFacts(ctx, keys)
+	// AD2: a pass sees how much is stored about each person, not the facts
+	// themselves; a repeat is merged on save.
+	counts, err := b.db.FactCounts(ctx, keys)
 	if err != nil {
-		log.Printf("curator: facts: %v", err)
+		log.Printf("curator: fact counts: %v", err)
 		return
 	}
 	var people []router.Person
@@ -1942,15 +1944,11 @@ func (b *bot) curate(chat string, lines []router.Line) {
 		h := fmt.Sprintf("P%d", i)
 		k := handles[h]
 		name, _ := b.db.PersonName(ctx, k)
-		f := facts[k]
-		if len(f) > 40 { // newest 40 are enough to avoid repeats
-			f = f[len(f)-40:]
-		}
 		prof, err := b.db.GetProfile(ctx, k) // V1: the curator decides whether to rewrite it
 		if err != nil {
 			log.Printf("curator: profile: %v", err)
 		}
-		people = append(people, router.Person{Handle: h, Name: name, Facts: f, Profile: prof.Text})
+		people = append(people, router.Person{Handle: h, Name: name, FactCount: counts[k], Profile: prof.Text})
 	}
 	names := map[string]string{}
 	for _, p := range people {

@@ -303,6 +303,16 @@ flowchart LR
 - [x] `!compact` and `wagoya compact`, the fact compaction pass (AC1). Done when: `TestCompactFacts`, `TestCompactFactsIgnoresOtherPeople`, `TestCompactFactsIntoExistingText`, `TestPeopleWithFacts`, `TestBackup`, `TestParseFactCompact`, `TestParseFactCompactRejects`, `TestCompactFactsPass`, `TestCompactFactsNothingToDo` and `TestCompactBatches` pass, `!help` lists it, and it refuses in a group.
 - [ ] Live check (AC1). Done when: a pass on the live database reports its rewrites and deletions, the report names the copy, and `search_facts` still finds what people asked about.
 
+## Phase AD: Facts worth keeping
+
+**Goal:** the knowledge base holds what is worth knowing about a person and nothing about the assistant's configuration, a pass reads counts rather than every fact, and a fold leaves no rows behind.
+**Exit:** a week with no persona, command or wagoya fact saved; a curator pass whose prompt carries no fact text; and after a fold, the profile holds what its facts said and those rows are gone from the table.
+
+- [x] One worth-it test (AD1). Done when: `TestCuratorWorthItTest` passes and both curator prompts and `save_fact` state it.
+- [x] Curator sees counts (AD2). Done when: `TestCuratorPromptAndParse` and `TestProfilePromptAndParse` pass with counts, and `go test ./...` passes.
+- [x] Folded facts deleted (AD3). Done when: `TestFoldFacts` and `TestFoldPerson` pass with rows deleted, and a fold takes a database copy first.
+- [ ] Live check (AD1-AD3). Done when: a curator pass on the live database saves nothing about the assistant, and a fold logs its copy.
+
 ## Cycle: feature and maintenance
 
 **Feature turn**

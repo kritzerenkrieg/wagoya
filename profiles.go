@@ -112,6 +112,10 @@ func (b *bot) foldProfile(key string) {
 		b.account("profile fold "+key, st)
 		return out, err
 	}
+	if _, err := b.backupDB(ctx); err != nil { // AD3: a fold deletes, so the copy is the only undo
+		log.Printf("profile fold %s: backup: %v", key, err)
+		return
+	}
 	n, err := foldPerson(ctx, b.db, key, name, ask, func() bool { return b.overBudget(ctx) })
 	if err != nil {
 		log.Printf("profile fold %s: %v (%d facts folded before)", key, err, n)
@@ -123,8 +127,8 @@ func (b *bot) foldProfile(key string) {
 
 // foldPerson folds key's foldable facts into their profile in batches,
 // oldest first (V3): each batch is written into the profile by ask, the
-// profile is saved, and only then is the batch retired. A failed or
-// over-long rewrite stops the fold and retires nothing of its batch. It
+// profile is saved, and only then is the batch deleted (AD3). A failed or
+// over-long rewrite stops the fold and drops nothing of its batch. It
 // returns how many facts were folded.
 func foldPerson(ctx context.Context, db *store.Store, key, name string, ask func(system, prompt string) (string, error), over func() bool) (int, error) {
 	facts, err := db.FoldableFacts(ctx, key)
@@ -170,7 +174,7 @@ func foldPerson(ctx context.Context, db *store.Store, key, name string, ask func
 		if err := db.SetProfile(ctx, key, text, fmt.Sprintf("folded %d stored facts (V3)", len(batch))); err != nil {
 			return folded, err
 		}
-		n, err := db.RetireFacts(ctx, ids, store.FoldReason)
+		n, err := db.DropFacts(ctx, ids)
 		folded += n
 		if err != nil {
 			return folded, err

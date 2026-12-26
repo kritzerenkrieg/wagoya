@@ -18,7 +18,7 @@ func TestCuratorPromptAndParse(t *testing.T) {
 	if strings.Count(p, "</messages>") != 1 || strings.Contains(p, `<person id="P1">`) {
 		t.Fatalf("injection survived:\n%s", p)
 	}
-	for _, want := range []string{"P1 John:\n  - Job: engineer", "P2 Bill: no known facts", "Bill [P2]: William is me"} {
+	for _, want := range []string{"P1 John:\n  1 stored fact, not listed", "P2 Bill: no known facts", "Bill [P2]: William is me"} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("missing %q in:\n%s", want, p)
 		}
@@ -80,7 +80,7 @@ func TestStripHandles(t *testing.T) {
 // V1: the curator sees a profile; a backfill reply is parsed, capped and cleaned.
 func TestProfilePromptAndParse(t *testing.T) {
 	p := CuratorPrompt([]Person{{Handle: "P1", Name: "John", Profile: "John is a\nquiet engineer.", Facts: []string{"Job: engineer"}}, {Handle: "P2", Name: "Bill", Profile: "Bill jokes a lot."}}, nil, "")
-	if !strings.Contains(p, "P1 John:\n  profile: John is a quiet engineer.\n  - Job: engineer\n") || !strings.Contains(p, "P2 Bill:\n  profile: Bill jokes a lot.\n") {
+	if !strings.Contains(p, "P1 John:\n  profile: John is a quiet engineer.\n  1 stored fact, not listed") || !strings.Contains(p, "P2 Bill:\n  profile: Bill jokes a lot.\n") {
 		t.Fatalf("prompt:\n%s", p)
 	}
 	if got := ParseProfile("noise <profile>\nJohn (P1) builds bridges.\n</profile>", 400); got != "John builds bridges." {
@@ -94,6 +94,23 @@ func TestProfilePromptAndParse(t *testing.T) {
 	}
 	if !strings.Contains(BuildPrompt(Prompt{People: []Person{{Handle: "P1", Name: "Ann", FactCount: 3, HasProfile: true}}, Requester: Line{Handle: "P1"}}), "P1 Ann (whitelisted=\"no\"): a profile (who they are: read_profile) and 3 stored facts") {
 		t.Fatal("people line")
+	}
+}
+
+// AD1: both curator prompts refuse configuration with one generic worth-it
+// test, not a list of forbidden labels.
+func TestCuratorWorthItTest(t *testing.T) {
+	for name, p := range map[string]string{"tags": CuratorSystem, "tools": CuratorSystemTools} {
+		if !strings.Contains(p, "in a month, someone who has never met them would still be better off knowing it") {
+			t.Errorf("%s curator prompt lacks the worth-it test", name)
+		}
+		if !strings.Contains(p, "configuration, never knowledge about a person") {
+			t.Errorf("%s curator prompt does not refuse configuration", name)
+		}
+		if strings.Contains(p, "running jokes, what others say about them, and how they treat the assistant") ||
+			strings.Contains(p, "plans, and how they treat the assistant") {
+			t.Errorf("%s curator prompt still records how people treat the assistant", name)
+		}
 	}
 }
 

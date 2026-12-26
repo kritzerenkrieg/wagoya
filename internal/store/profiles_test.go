@@ -93,20 +93,20 @@ func TestFoldFacts(t *testing.T) {
 	}
 
 	ids := []int64{f[0].ID, f[1].ID, 999999}
-	if n, err := s.RetireFacts(ctx, ids, FoldReason); err != nil || n != 2 {
-		t.Fatalf("retire: %d %v", n, err)
+	if n, err := s.DropFacts(ctx, ids); err != nil || n != 2 {
+		t.Fatalf("drop: %d %v", n, err)
 	}
-	if n, _ := s.RetireFacts(ctx, ids, FoldReason); n != 0 {
-		t.Fatalf("retired twice: %d", n)
+	if n, _ := s.DropFacts(ctx, ids); n != 0 {
+		t.Fatalf("dropped twice: %d", n)
 	}
 	if valid, _ := s.SearchPersonFacts(ctx, []string{"ann"}, "chess", 10, false); len(valid) != 0 {
-		t.Fatalf("retired fact still valid: %v", valid)
+		t.Fatalf("dropped fact still valid: %v", valid)
 	}
-	hist, _ := s.SearchPersonFacts(ctx, []string{"ann"}, "chess", 10, true)
-	if len(hist) != 1 || hist[0].Valid() || hist[0].Reason != FoldReason {
-		t.Fatalf("history: %+v", hist)
+	// AD3: a folded fact is deleted, not kept as history.
+	if hist, _ := s.SearchPersonFacts(ctx, []string{"ann"}, "chess", 10, true); len(hist) != 0 {
+		t.Fatalf("history kept: %+v", hist)
 	}
 	if f, _ := s.FoldableFacts(ctx, "ann"); len(f) != len(words)-1 {
-		t.Fatalf("after retiring: %d", len(f))
+		t.Fatalf("after dropping: %d", len(f))
 	}
 }
