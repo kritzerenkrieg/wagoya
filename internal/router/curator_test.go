@@ -97,15 +97,18 @@ func TestProfilePromptAndParse(t *testing.T) {
 	}
 }
 
-// AD1: both curator prompts refuse configuration with one generic worth-it
-// test, not a list of forbidden labels.
+// AD1, AE1: both curator prompts drop anything that fails one generic
+// worth-it test, noise of any kind included, not only configuration.
 func TestCuratorWorthItTest(t *testing.T) {
 	for name, p := range map[string]string{"tags": CuratorSystem, "tools": CuratorSystemTools} {
 		if !strings.Contains(p, "in a month, someone who has never met them would still be better off knowing it") {
 			t.Errorf("%s curator prompt lacks the worth-it test", name)
 		}
-		if !strings.Contains(p, "configuration, never knowledge about a person") {
-			t.Errorf("%s curator prompt does not refuse configuration", name)
+		if !strings.Contains(p, "Save only what passes one test, whatever its topic") || !strings.Contains(p, "Anything that fails is noise and is dropped") {
+			t.Errorf("%s curator prompt does not drop noise by the same test", name)
+		}
+		if strings.Contains(p, "configuration, never knowledge about a person") {
+			t.Errorf("%s curator prompt still refuses configuration as a separate rule", name)
 		}
 		if strings.Contains(p, "running jokes, what others say about them, and how they treat the assistant") ||
 			strings.Contains(p, "plans, and how they treat the assistant") {

@@ -75,7 +75,7 @@ func (b *bot) backfillProfile(key string) {
 // V3: facts that only say who a person is are folded into their profile,
 // then retired as history.
 const (
-	foldThreshold = 40  // foldable facts that start a fold
+	foldThreshold = 30  // foldable facts added since the last fold that start a fold
 	foldBatch     = 200 // facts folded per model call, oldest first
 )
 

@@ -313,6 +313,14 @@ flowchart LR
 - [x] Folded facts deleted (AD3). Done when: `TestFoldFacts` and `TestFoldPerson` pass with rows deleted, and a fold takes a database copy first.
 - [ ] Live check (AD1-AD3). Done when: a curator pass on the live database saves nothing about the assistant, and a fold logs its copy.
 
+## Phase AE: Worth keeping, tightened
+
+**Goal:** the same worth-it test refuses noise of every kind, not only configuration, and a fold runs every 30 foldable facts.
+**Exit:** both curator prompts and `save_fact` state the generic test, and a 30th foldable fact triggers a fold.
+
+- [x] One refusal for any noise (AE1). Done when: `TestCuratorWorthItTest` passes on both curator prompts and `save_fact` states the same test.
+- [x] Fold every 30 facts (AE2). Done when: `TestFoldThreshold` passes and `go test ./...` passes.
+
 ## Cycle: feature and maintenance
 
 **Feature turn**

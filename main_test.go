@@ -292,6 +292,29 @@ func TestSchedulerShutdownCutsPendingSend(t *testing.T) {
 	}
 }
 
+// AE2: a fold triggers every 30 foldable facts, not at 40.
+func TestFoldThreshold(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(filepath.Join(t.TempDir(), "b.db"), 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for i := range foldThreshold - 1 {
+		db.AddPersonFacts(ctx, "ann", store.Source{Tier: store.TierInferred}, []string{"Interest: topic " + string(rune('a'+i)) + "zz"})
+	}
+	if c, _ := db.FoldCandidates(ctx, nil, foldThreshold); len(c) != 0 {
+		t.Fatalf("folds before the threshold: %v", c)
+	}
+	db.AddPersonFacts(ctx, "ann", store.Source{Tier: store.TierInferred}, []string{"Interest: one more topic"})
+	if c, _ := db.FoldCandidates(ctx, nil, foldThreshold); len(c) != 1 || c[0] != "ann" {
+		t.Fatalf("threshold %d must trigger a fold: %v", foldThreshold, c)
+	}
+	if foldThreshold != 30 {
+		t.Fatalf("fold threshold is %d, want 30", foldThreshold)
+	}
+}
+
 // V3: facts are folded in batches; a batch is retired only after its
 // profile is saved, and an over-long rewrite is compacted or stops the fold.
 func TestFoldPerson(t *testing.T) {
