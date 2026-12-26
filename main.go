@@ -67,6 +67,7 @@ type bot struct {
 	chatMu   sync.Map // chat JID -> *sync.Mutex, one Claude call per chat at a time
 
 	curMu     sync.Mutex             // one curator pass at a time
+	compactMu sync.Mutex             // AC1: one fact compaction pass at a time
 	curIdleMu sync.Mutex             // guards curIdle
 	curIdle   map[string]*time.Timer // per-chat idle pass timers
 
@@ -156,6 +157,12 @@ func main() {
 		log.Printf("scrub summaries: %v", err)
 	} else if n > 0 {
 		log.Printf("scrubbed handles from %d chat summaries", n)
+	}
+	if len(os.Args) > 1 && os.Args[1] == "compact" { // AC1: the same pass, once, from the shell
+		b := &bot{cfg: cfg, db: db}
+		b.models = &models{curator: llm.NewOpenRouter(cfg.OpenRouterKey, cfg.Model, config.CuratorEffort)}
+		fmt.Println(b.compactFacts(ctx, nil).Text())
+		return
 	}
 
 	waLogger := waLog.Stdout("WA", "WARN", false)
@@ -2102,6 +2109,21 @@ func (b *bot) command(ctx context.Context, e *events.Message, cmd router.Command
 			return
 		}
 		b.send(ctx, chat, router.PersonaText(p), e)
+	case "compact": // AC1: the facts table keeps only what is true
+		if isGroup {
+			log.Printf("refused !compact in group %s", chat)
+			b.send(ctx, chat, "Not here: it rewrites the stored facts about everyone. Send !compact in a DM.", e)
+			return
+		}
+		if !b.compactMu.TryLock() {
+			b.send(ctx, chat, "A compaction pass is already running; this one was skipped.", e)
+			return
+		}
+		b.send(ctx, chat, "Compacting the stored facts: one call per person, one transaction each, after a copy of the database. I'll report here when it's done.", e)
+		go func() {
+			defer b.compactMu.Unlock()
+			b.send(context.Background(), chat, b.compactFacts(context.Background(), nil).Text(), nil)
+		}()
 	case "stop": // O14: !stop and !abort
 		b.send(ctx, chat, b.stopCommand(chat.String()), e)
 	case "web":

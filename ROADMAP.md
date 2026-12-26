@@ -295,6 +295,14 @@ flowchart LR
 - [x] Persona read, write and delete rule (AB2). Done when: `TestPersonaRule` passes and `go test ./...` passes.
 - [ ] Live check (AB1, AB2). Done when: the Phase AB exit check passes.
 
+## Phase AC: Facts that stay true
+
+**Goal:** the facts table holds only facts that are true, with repeats rewritten into one, and no history of rows a rewrite absorbed.
+**Exit:** after a pass, a person's facts hold no pair that says the same thing, every fact a rewrite absorbed is gone from the table, and `data/backup/` has the copy taken before it.
+
+- [x] `!compact` and `wagoya compact`, the fact compaction pass (AC1). Done when: `TestCompactFacts`, `TestCompactFactsIgnoresOtherPeople`, `TestCompactFactsIntoExistingText`, `TestPeopleWithFacts`, `TestBackup`, `TestParseFactCompact`, `TestParseFactCompactRejects`, `TestCompactFactsPass`, `TestCompactFactsNothingToDo` and `TestCompactBatches` pass, `!help` lists it, and it refuses in a group.
+- [ ] Live check (AC1). Done when: a pass on the live database reports its rewrites and deletions, the report names the copy, and `search_facts` still finds what people asked about.
+
 ## Cycle: feature and maintenance
 
 **Feature turn**

@@ -11,6 +11,8 @@ func TestParseCommand(t *testing.T) {
 	for in, want := range map[string]string{
 		"!reset":                     "reset|",
 		"!persona":                   "persona|",
+		"!compact":                   "compact|", // AC1
+		"!COMPACT":                   "compact|",
 		"  !RESET  ":                 "reset|",
 		"@Bot !reset":                "reset|",
 		"!key":                       "key|",

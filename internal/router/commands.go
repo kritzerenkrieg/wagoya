@@ -11,11 +11,11 @@ import (
 // and never stored (L1, L2, M2, L12). Commands start with "!" (L12), so they
 // don't clash with other bots' "/" commands in the same group.
 type Command struct {
-	Name string   // "key", "reset", "mute", "unmute", "budget", "web", "time", "agent" or "help"
+	Name string   // "key", "reset", "mute", "unmute", "budget", "web", "time", "agent", "persona", "compact", "stop" or "help"
 	Args []string // the words after the name
 }
 
-// ParseCommand recognizes !key, !reset, !mute, !unmute, !budget, !web, !time, !agent, !persona and !help as the
+// ParseCommand recognizes !key, !reset, !mute, !unmute, !budget, !web, !time, !agent, !persona, !compact and !help as the
 // first word, after any leading @mentions ("@<BOT_NAME> !reset"). ok is false for
 // anything else, "/reset" included (L12).
 func ParseCommand(text string) (Command, bool) {
@@ -27,7 +27,7 @@ func ParseCommand(text string) (Command, bool) {
 		return Command{}, false
 	}
 	switch name := strings.ToLower(words[0]); name {
-	case "!key", "!reset", "!mute", "!unmute", "!budget", "!web", "!time", "!agent", "!persona", "!help", "!stop":
+	case "!key", "!reset", "!mute", "!unmute", "!budget", "!web", "!time", "!agent", "!persona", "!compact", "!help", "!stop":
 		return Command{Name: name[1:], Args: words[1:]}, true
 	case "!abort": // O14: the same as !stop
 		return Command{Name: "stop", Args: words[1:]}, true
@@ -96,6 +96,7 @@ const HelpText = "Owner commands:\n" +
 	"- !key: stored API keys (DM only; send !key for details)\n" +
 	"- !stop (or !abort): end the replies running in this chat and the agent's task\n" +
 	"- !agent [new]: the agent's state; new starts a fresh conversation\n" +
+	"- !compact: rewrite repeated stored facts into one and delete the rows it absorbed (DM only)\n" +
 	"- !persona: the current persona, raw (DM only)"
 
 // PersonaText is the !persona reply (AB1): the stored persona exactly as it is,
